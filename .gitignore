@@ -29,6 +29,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# e2e local artifacts
+/.e2e-artifacts/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

@@ -3,6 +3,8 @@ import { Bodoni_Moda, Manrope } from "next/font/google";
 import "@/styles/globals.css";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { AuthProvider } from "@/lib/auth/auth-context";
+import { AuthModal } from "@/components/auth/auth-modal";
 import { LuxuryCursor } from "@/components/motion/luxury-cursor";
 import { SpotlightCanvas } from "@/components/motion/spotlight-canvas";
 import { CinematicIntro } from "@/components/motion/cinematic-intro";
@@ -45,17 +47,20 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${bodoniModa.variable} ${manrope.variable} font-body`}>
-      <body className="min-h-screen bg-[#050507] text-[#f5f5f5] antialiased selection:bg-neutral-800 selection:text-white relative">
-        <SmoothScroll>
-          <CinematicIntro />
-          <ThreeSceneBackground />
-          <ContinuousBackground />
-          <SpotlightCanvas />
-          <LuxuryCursor />
-          <SiteHeader />
-          <main className="flex flex-col relative z-10 w-full">{children}</main>
-          <SiteFooter />
-        </SmoothScroll>
+      <body className="min-h-screen bg-[#050507] text-[#f5f5f5] antialiased selection:bg-neutral-800 selection:text-white relative isolate">
+        <AuthProvider>
+          <SmoothScroll>
+            <CinematicIntro />
+            <ThreeSceneBackground />
+            <ContinuousBackground />
+            <SpotlightCanvas />
+            <LuxuryCursor />
+            <SiteHeader />
+            <main className="flex flex-col flex-1 w-full">{children}</main>
+            <SiteFooter />
+            <AuthModal />
+          </SmoothScroll>
+        </AuthProvider>
       </body>
     </html>
   );

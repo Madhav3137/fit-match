@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { StageScanner } from "@/components/analyzer/stage-scanner";
 import { ProductPreviewCard } from "@/components/analyzer/product-preview-card";
 import { ManualChartDrawer } from "@/components/analyzer/manual-chart-drawer";
-import { ArrowLeft, ArrowRight, Link2, ShieldAlert, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Link2, ShieldAlert, Sparkles, AlertCircle, RefreshCw } from "lucide-react";
 import { getStoredProfile } from "@/lib/storage/profile-storage";
 import { ProductExtractionResult, ChartExtractionResult } from "@/lib/retailers/types";
 
@@ -27,19 +27,35 @@ export default function AnalyzePage() {
 
   const [extractedProduct, setExtractedProduct] = React.useState<ProductExtractionResult | null>(null);
   const [extractedChart, setExtractedChart] = React.useState<ChartExtractionResult | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = React.useState<string | undefined>(undefined);
   const [analysisId, setAnalysisId] = React.useState<string | null>(null);
 
   const [showManualModal, setShowManualModal] = React.useState<boolean>(false);
   const [hasProfile, setHasProfile] = React.useState<boolean>(false);
+  const latestRequestIdRef = React.useRef<number>(0);
 
+  // Load profile and auto-populate URL/variant from query params if present
   React.useEffect(() => {
     const p = getStoredProfile();
     setHasProfile(!!p);
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const queryUrl = params.get("url");
+      const queryVariant = params.get("variantId");
+      if (queryUrl) {
+        setUrl(queryUrl);
+        if (queryVariant) {
+          setSelectedVariantId(queryVariant);
+        }
+      }
+    }
   }, []);
 
-  const handleAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!url.trim()) return;
+  const executeAnalysis = async (targetUrl: string, variant?: string) => {
+    if (!targetUrl.trim()) return;
+
+    const currentRequestId = ++latestRequestIdRef.current;
 
     setIsScanning(true);
     setScanStep(1);
@@ -48,8 +64,12 @@ export default function AnalyzePage() {
     setExtractedChart(null);
 
     // Choreographed stage progress
-    const t1 = setTimeout(() => setScanStep(2), 600);
-    const t2 = setTimeout(() => setScanStep(3), 1200);
+    const t1 = setTimeout(() => {
+      if (currentRequestId === latestRequestIdRef.current) setScanStep(2);
+    }, 600);
+    const t2 = setTimeout(() => {
+      if (currentRequestId === latestRequestIdRef.current) setScanStep(3);
+    }, 1200);
 
     try {
       const storedProf = getStoredProfile();
@@ -57,13 +77,20 @@ export default function AnalyzePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: url.trim(),
+          url: targetUrl.trim(),
+          variantId: variant || selectedVariantId,
           profileData: storedProf || undefined,
           fitPreference: storedProf?.fitPreference || "regular",
         }),
       });
 
       const data = await res.json();
+
+      // Guard against stale asynchronous responses
+      if (currentRequestId !== latestRequestIdRef.current) {
+        return;
+      }
+
       setScanStep(4);
 
       if (!res.ok) {
@@ -83,6 +110,7 @@ export default function AnalyzePage() {
 
       setExtractedProduct(data.product);
       setExtractedChart(data.chart);
+      setSelectedVariantId(variant || data.product?.selectedVariantId || data.product?.variants?.[0]?.id);
       setAnalysisId(data.analysisId);
       setScanStep(5);
     } catch (err: any) {
@@ -96,8 +124,46 @@ export default function AnalyzePage() {
     }
   };
 
+  const handleAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeAnalysis(url);
+  };
+
   const handleQuickPaste = (sampleUrl: string) => {
     setUrl(sampleUrl);
+  };
+
+  const handleSelectVariant = async (variantId: string) => {
+    setSelectedVariantId(variantId);
+    if (extractedProduct) {
+      const selectedVar = extractedProduct.variants?.find((v) => v.id === variantId);
+      setExtractedProduct({
+        ...extractedProduct,
+        selectedVariantId: variantId,
+        imageUrl: selectedVar?.imageUrl || extractedProduct.imageUrl,
+      });
+
+      // Update analysis record for this variant
+      try {
+        const storedProf = getStoredProfile();
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: url.trim(),
+            variantId,
+            profileData: storedProf || undefined,
+            fitPreference: storedProf?.fitPreference || "regular",
+          }),
+        });
+        if (res.ok) {
+          const updated = await res.json();
+          setAnalysisId(updated.analysisId);
+        }
+      } catch (e) {
+        console.warn("Variant update sync skipped", e);
+      }
+    }
   };
 
   const handleManualChartApplied = (manualResult: any) => {
@@ -214,16 +280,27 @@ export default function AnalyzePage() {
           {errorMessage && (
             <div className="p-4 rounded-xl border border-red-900/60 bg-red-950/20 text-red-300 text-xs font-mono flex items-start gap-3">
               <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <div className="space-y-1">
+              <div className="space-y-1.5 flex-1">
                 <span className="font-bold block text-red-200 uppercase">Analysis Interrupted</span>
                 <p>{errorMessage}</p>
-                <button
-                  type="button"
-                  onClick={() => setShowManualModal(true)}
-                  className="text-white underline underline-offset-2 hover:text-neutral-300 font-semibold pt-1 block"
-                >
-                  Switch to Manual Sizing Chart Entry →
-                </button>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => executeAnalysis(url)}
+                    className="text-white underline underline-offset-2 hover:text-neutral-300 font-semibold flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Retry Inspection</span>
+                  </button>
+                  <span className="text-red-400/60">•</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowManualModal(true)}
+                    className="text-white underline underline-offset-2 hover:text-neutral-300 font-semibold"
+                  >
+                    Switch to Manual Sizing Chart Entry →
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -234,28 +311,82 @@ export default function AnalyzePage() {
               <ProductPreviewCard
                 product={extractedProduct}
                 chart={extractedChart || undefined}
+                selectedVariantId={selectedVariantId}
+                onSelectVariant={handleSelectVariant}
                 onOpenManualModal={() => setShowManualModal(true)}
               />
 
               {/* Ready to Match CTA */}
-              <div className="p-6 rounded-2xl border border-[#2a2a2a] bg-[#0c0c0c] flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div>
-                  <div className="text-xs font-bold text-white uppercase flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-white" />
-                    <span>Metadata & Sizing Chart Ready</span>
-                  </div>
-                  <p className="text-xs text-[#888] font-mono mt-0.5">
-                    Execute mathematical range-penalty engine to determine best fit.
-                  </p>
-                </div>
+              {(() => {
+                const needsChart = !extractedChart || extractedChart.status === "manual_required" || extractedChart.status === "not_found";
 
-                <Link href={analysisId ? `/result/${analysisId}` : "/#demo"}>
-                  <Button size="md" className="flex items-center gap-2 whitespace-nowrap">
-                    <span>Calculate Fit</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Button>
-                </Link>
-              </div>
+                if (needsChart) {
+                  return (
+                    <div className="p-6 rounded-2xl border border-amber-900/40 bg-amber-950/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <div>
+                        <div className="text-xs font-bold text-amber-300 uppercase flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 text-amber-400" />
+                          <span>Size Chart Specification Required</span>
+                        </div>
+                        <p className="text-xs text-amber-200/80 font-mono mt-0.5">
+                          Supply measurements to evaluate garment dimensions against your profile.
+                        </p>
+                      </div>
+                      <Button
+                        size="md"
+                        onClick={() => setShowManualModal(true)}
+                        className="bg-white text-black hover:bg-neutral-200 flex items-center gap-2 whitespace-nowrap"
+                      >
+                        <span>Configure Chart</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  );
+                }
+
+                if (!hasProfile) {
+                  return (
+                    <div className="p-6 rounded-2xl border border-[#2a2a2a] bg-[#0c0c0c] flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <div>
+                        <div className="text-xs font-bold text-white uppercase flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-white" />
+                          <span>Product Extracted — Profile Calibration Needed</span>
+                        </div>
+                        <p className="text-xs text-[#888] font-mono mt-0.5">
+                          Enter your body dimensions once to generate personalized fit recommendations.
+                        </p>
+                      </div>
+                      <Link href={`/profile?returnUrl=${encodeURIComponent(`/analyze?url=${encodeURIComponent(url)}`)}`}>
+                        <Button size="md" className="flex items-center gap-2 whitespace-nowrap">
+                          <span>Calibrate Profile to Match</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </Button>
+                      </Link>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="p-6 rounded-2xl border border-[#2a2a2a] bg-[#0c0c0c] flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div>
+                      <div className="text-xs font-bold text-white uppercase flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-white" />
+                        <span>Metadata & Sizing Chart Ready</span>
+                      </div>
+                      <p className="text-xs text-[#888] font-mono mt-0.5">
+                        Execute mathematical range-penalty engine to determine best fit.
+                      </p>
+                    </div>
+
+                    <Link href={analysisId ? `/result/${analysisId}` : "/#demo"}>
+                      <Button size="md" className="flex items-center gap-2 whitespace-nowrap">
+                        <span>Calculate Fit</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Button>
+                    </Link>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

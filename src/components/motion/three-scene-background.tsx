@@ -68,6 +68,17 @@ export function ThreeSceneBackground() {
     let isMobile = width < 768;
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        powerPreference: "high-performance",
+        antialias: !isMobile,
+        alpha: true,
+      });
+    } catch {
+      return;
+    }
+
     // 1. SCENE, CAMERA, RENDERER
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x050507, 0.00085);
@@ -75,17 +86,19 @@ export function ThreeSceneBackground() {
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 2000);
     camera.position.set(0, 0, 310);
 
-    const renderer = new THREE.WebGLRenderer({
-      powerPreference: "high-performance",
-      antialias: !isMobile,
-      alpha: true,
-    });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setClearColor(0x050507, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.35;
     container.appendChild(renderer.domElement);
+
+    let contextLost = false;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+    };
+    renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
 
     // 2. PROCEDURAL HIGH-CONTRAST STUDIO REFLECTION MAP
     const envCanvas = document.createElement("canvas");
@@ -556,16 +569,14 @@ export function ThreeSceneBackground() {
         return;
       }
 
-      // Raycast against the sculpture and glass
+      // Raycast against the sculpture and glass without overriding cursor globally
       raycaster.setFromCamera(mouseVector, camera);
       const hits = raycaster.intersectObjects([knotMesh, ribbon1Mesh, glassPanel1, glassPanel2]);
       if (hits.length > 0) {
-        document.body.style.cursor = "grab";
         chromeMat.roughness = 0.06;
         chromeMat.emissive.setHex(0x223850);
         chromeMat.emissiveIntensity = 0.5;
       } else {
-        document.body.style.cursor = "default";
         chromeMat.roughness = 0.10;
         chromeMat.emissive.setHex(0x000000);
         chromeMat.emissiveIntensity = 0.0;
@@ -586,14 +597,12 @@ export function ThreeSceneBackground() {
         return;
       }
       isDragging = true;
-      document.body.style.cursor = "grabbing";
       previousPointerX = e.clientX;
       previousPointerY = e.clientY;
     };
 
     const handlePointerUp = () => {
       isDragging = false;
-      document.body.style.cursor = "default";
     };
 
     window.addEventListener("pointermove", handlePointerMove, { passive: true });
@@ -615,7 +624,9 @@ export function ThreeSceneBackground() {
     window.addEventListener("resize", handleResize);
 
     // 6. CONTINUOUS CINEMATIC ANIMATION LOOP
-    let animationFrameId: number;
+    let animationFrameId: number = 0;
+    let isDisposed = false;
+    let frameCounter = 0;
     const startTime = performance.now();
     let scanLineY = 0;
 
@@ -625,14 +636,13 @@ export function ThreeSceneBackground() {
     let currentFabricScale = 1.0;
     let currentOrbitalScale = 1.0;
 
-    const animate = () => {
-      animationFrameId = requestAnimationFrame(animate);
-      if (document.hidden) return;
-
+    const renderFrame = () => {
+      if (contextLost || isDisposed) return;
       const elapsed = (performance.now() - startTime) / 1000;
+      frameCounter++;
 
       // 1. Entrance Light Ramp
-      const entranceProgress = Math.min(elapsed / 2.0, 1);
+      const entranceProgress = prefersReducedMotion ? 1 : Math.min(elapsed / 2.0, 1);
       const entranceEase = 1 - Math.pow(1 - entranceProgress, 3);
       keyLight.intensity = 5.4 * entranceEase;
       chromeMat.opacity = 0.94 * entranceEase;
@@ -696,51 +706,53 @@ export function ThreeSceneBackground() {
           s.mesh.rotation.y += s.rotSpeedY * 0.02;
         });
 
-        // 3. Dynamic Silk Fabric Undulation with Cursor Proximity Ripples
-        const pos1 = ribbon1Geo.attributes.position;
-        const orig1 = originalPositions1;
-        const count1 = pos1.count;
+        // 3. Dynamic Silk Fabric Undulation (skip vertex recomputation on mobile or alternate frames for smooth FPS)
+        if (!isMobile || frameCounter % 2 === 0) {
+          const pos1 = ribbon1Geo.attributes.position;
+          const orig1 = originalPositions1;
+          const count1 = pos1.count;
 
-        const localMouseX = mouseWorldX - fabricGroup.position.x;
-        const localMouseY = mouseWorldY - fabricGroup.position.y;
+          const localMouseX = mouseWorldX - fabricGroup.position.x;
+          const localMouseY = mouseWorldY - fabricGroup.position.y;
 
-        for (let i = 0; i < count1; i++) {
-          const ox = orig1[i * 3];
-          const oy = orig1[i * 3 + 1];
+          for (let i = 0; i < count1; i++) {
+            const ox = orig1[i * 3];
+            const oy = orig1[i * 3 + 1];
 
-          const distToMouse = Math.hypot(ox - localMouseX, oy - localMouseY);
-          const mouseRipple = Math.sin(distToMouse * 0.06 - elapsed * 4.5) * Math.exp(-distToMouse * 0.016) * 14.0;
+            const distToMouse = Math.hypot(ox - localMouseX, oy - localMouseY);
+            const mouseRipple = Math.sin(distToMouse * 0.06 - elapsed * 4.5) * Math.exp(-distToMouse * 0.016) * 14.0;
 
-          const waveZ =
-            Math.sin(ox * 0.032 + elapsed * 1.6) * 12.0 +
-            Math.cos(oy * 0.042 + elapsed * 1.8) * 7.0 +
-            mouseRipple;
+            const waveZ =
+              Math.sin(ox * 0.032 + elapsed * 1.6) * 12.0 +
+              Math.cos(oy * 0.042 + elapsed * 1.8) * 7.0 +
+              mouseRipple;
 
-          pos1.setZ(i, waveZ);
+            pos1.setZ(i, waveZ);
+          }
+          pos1.needsUpdate = true;
+          if (frameCounter % 3 === 0) ribbon1Geo.computeVertexNormals();
+
+          // Ribbon 2 fluid ripple
+          const pos2 = ribbon2Geo.attributes.position;
+          const orig2 = originalPositions2;
+          const count2 = pos2.count;
+
+          for (let i = 0; i < count2; i++) {
+            const ox = orig2[i * 3];
+            const oy = orig2[i * 3 + 1];
+            const distToMouse = Math.hypot(ox - localMouseX, oy - localMouseY);
+            const mouseRipple = Math.sin(distToMouse * 0.08 - elapsed * 5.0) * Math.exp(-distToMouse * 0.02) * 9.0;
+
+            const waveZ =
+              Math.sin(ox * 0.038 - elapsed * 1.7) * 9.0 +
+              Math.cos(oy * 0.048 + elapsed * 1.4) * 5.5 +
+              mouseRipple;
+
+            pos2.setZ(i, waveZ);
+          }
+          pos2.needsUpdate = true;
+          if (frameCounter % 3 === 1) ribbon2Geo.computeVertexNormals();
         }
-        pos1.needsUpdate = true;
-        ribbon1Geo.computeVertexNormals();
-
-        // Ribbon 2 fluid ripple
-        const pos2 = ribbon2Geo.attributes.position;
-        const orig2 = originalPositions2;
-        const count2 = pos2.count;
-
-        for (let i = 0; i < count2; i++) {
-          const ox = orig2[i * 3];
-          const oy = orig2[i * 3 + 1];
-          const distToMouse = Math.hypot(ox - localMouseX, oy - localMouseY);
-          const mouseRipple = Math.sin(distToMouse * 0.08 - elapsed * 5.0) * Math.exp(-distToMouse * 0.02) * 9.0;
-
-          const waveZ =
-            Math.sin(ox * 0.038 - elapsed * 1.7) * 9.0 +
-            Math.cos(oy * 0.048 + elapsed * 1.4) * 5.5 +
-            mouseRipple;
-
-          pos2.setZ(i, waveZ);
-        }
-        pos2.needsUpdate = true;
-        ribbon2Geo.computeVertexNormals();
 
         // 4. Scanning beam oscillation across fabric
         scanLineY += 0.42;
@@ -829,11 +841,23 @@ export function ThreeSceneBackground() {
       renderer.render(scene, camera);
     };
 
-    animate();
+    const animate = () => {
+      if (isDisposed) return;
+      animationFrameId = requestAnimationFrame(animate);
+      if (document.hidden) return;
+      renderFrame();
+    };
+
+    if (prefersReducedMotion) {
+      renderFrame();
+    } else {
+      animate();
+    }
 
     return () => {
+      isDisposed = true;
       cancelAnimationFrame(animationFrameId);
-      document.body.style.cursor = "default";
+      renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("pointerup", handlePointerUp);
@@ -868,7 +892,7 @@ export function ThreeSceneBackground() {
       particleMat.dispose();
       envTexture.dispose();
 
-      if (container && renderer.domElement) {
+      if (container && renderer.domElement && container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
       renderer.dispose();
@@ -879,7 +903,7 @@ export function ThreeSceneBackground() {
     <div
       ref={containerRef}
       aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#050507]"
+      className="fixed inset-0 pointer-events-none -z-20 overflow-hidden select-none bg-[#050507]"
     />
   );
 }

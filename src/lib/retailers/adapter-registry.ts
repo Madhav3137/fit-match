@@ -1,5 +1,6 @@
 import { RetailerAdapter } from "./types";
 import { GenericRetailerAdapter } from "./generic-adapter";
+import { ShopifyRetailerAdapter } from "./shopify-adapter";
 import { ZaraAdapter } from "./zara-adapter";
 import { HmAdapter } from "./hm-adapter";
 
@@ -11,6 +12,7 @@ export class AdapterRegistry {
     this.fallbackAdapter = new GenericRetailerAdapter();
     this.register(new ZaraAdapter());
     this.register(new HmAdapter());
+    this.register(new ShopifyRetailerAdapter());
   }
 
   register(adapter: RetailerAdapter): void {
@@ -32,4 +34,3 @@ export class AdapterRegistry {
 }
 
 export const adapterRegistry = new AdapterRegistry();
-

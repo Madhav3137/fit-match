@@ -11,6 +11,12 @@ describe("Product Metadata Parser & Category Classifier", () => {
     expect(detectGarmentCategory("Single-Breasted Wool Blazer")).toBe("outerwear");
     expect(detectGarmentCategory("Pleated Midi Shirtdress")).toBe("dress");
     expect(detectGarmentCategory("Leather Belt With Brushed Buckle")).toBe("other");
+    // Hardened distinction tests
+    expect(detectGarmentCategory("Leather Chelsea Boots")).toBe("other");
+    expect(detectGarmentCategory("Low-Top Running Sneakers")).toBe("other");
+    expect(detectGarmentCategory("Silk Necktie")).toBe("other");
+    expect(detectGarmentCategory("Wool Pleated Midi Skirt")).toBe("trousers");
+    expect(detectGarmentCategory("Sneakerhead Graphic Tee")).toBe("top");
   });
 
   it("extracts product metadata from JSON-LD schema", async () => {
@@ -78,4 +84,3 @@ describe("Product Metadata Parser & Category Classifier", () => {
     expect(result.evidence).toContain("open_graph_title");
   });
 });
-

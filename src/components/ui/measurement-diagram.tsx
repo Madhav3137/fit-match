@@ -5,10 +5,10 @@ import { motion } from "framer-motion";
 import { TRANSITION_EASE } from "@/lib/motion/variants";
 
 interface MeasurementDiagramProps {
-  activeDimension?: "height" | "chest" | "waist" | "hip" | "shoulder" | "inseam" | null;
+  activeDimension?: "height" | "chest" | "waist" | "hip" | "shoulder" | "inseam" | "outseam" | null;
   className?: string;
   interactive?: boolean;
-  onSelectDimension?: (dim: "height" | "chest" | "waist" | "hip" | "shoulder" | "inseam") => void;
+  onSelectDimension?: (dim: "height" | "chest" | "waist" | "hip" | "shoulder" | "inseam" | "outseam") => void;
   currentValues?: {
     height?: number | string;
     chest?: number | string;
@@ -16,6 +16,7 @@ interface MeasurementDiagramProps {
     hip?: number | string;
     shoulder?: number | string;
     inseam?: number | string;
+    outseam?: number | string;
   };
   unit?: string;
 }
@@ -36,10 +37,10 @@ export function MeasurementDiagram({
   return (
     <div className={`relative flex items-center justify-center p-2 select-none ${className}`}>
       <svg
-        viewBox="0 0 350 560"
+        viewBox="0 0 420 560"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="w-full max-w-[340px] md:max-w-[400px] h-auto overflow-visible"
+        className="w-full max-w-[360px] md:max-w-[420px] h-auto"
         aria-label="Interactive anatomical clothing measurement caliper"
         role="img"
       >
@@ -71,14 +72,14 @@ export function MeasurementDiagram({
           </linearGradient>
         </defs>
 
-        <rect x="0" y="0" width="350" height="560" fill="url(#caliper-grid)" opacity="0.8" />
+        <rect x="0" y="0" width="420" height="560" fill="url(#caliper-grid)" opacity="0.8" />
 
         {/* Outer technical caliper framing */}
         <g opacity="0.6">
-          <line x1="20" y1="20" x2="330" y2="20" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
-          <line x1="20" y1="540" x2="330" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="20" y1="20" x2="400" y2="20" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="20" y1="540" x2="400" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
           <line x1="20" y1="20" x2="20" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
-          <line x1="330" y1="20" x2="330" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="400" y1="20" x2="400" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
         </g>
 
         {/* ======================================================= */}
@@ -434,9 +435,9 @@ export function MeasurementDiagram({
         >
           <motion.line
             x1="175"
-            y1="348"
+            y1="350"
             x2="175"
-            y2="485"
+            y2="490"
             stroke={isDimActive("inseam") ? "#ffffff" : "#3d3d3d"}
             strokeWidth={isDimActive("inseam") ? "1.8" : "1"}
             strokeDasharray={isDimActive("inseam") ? "none" : "3 2"}
@@ -445,7 +446,7 @@ export function MeasurementDiagram({
             animate={{ pathLength: 1 }}
             transition={{ duration: 1.0, delay: 1.0 }}
           />
-          <line x1="168" y1="485" x2="182" y2="485" stroke={isDimActive("inseam") ? "#fff" : "#555"} strokeWidth="1.2" />
+          <line x1="168" y1="490" x2="182" y2="490" stroke={isDimActive("inseam") ? "#fff" : "#555"} strokeWidth="1.2" />
           <motion.line
             x1="175"
             y1="418"
@@ -466,16 +467,62 @@ export function MeasurementDiagram({
             letterSpacing="0.14em"
             className="transition-colors duration-200"
           >
-            INSEAM (CROTCH TO HEM) {currentValues?.inseam ? `[${currentValues.inseam}]` : ""}
+            INSEAM {currentValues?.inseam ? `[${currentValues.inseam}]` : ""}
+          </text>
+        </g>
+
+        {/* ======================================================= */}
+        {/* 8. OUTSEAM Caliper                                     */}
+        {/* ======================================================= */}
+        <g
+          className="cursor-pointer group"
+          onMouseEnter={() => interactive && setHoveredDim("outseam")}
+          onMouseLeave={() => interactive && setHoveredDim(null)}
+          onClick={() => interactive && onSelectDimension?.("outseam")}
+        >
+          <motion.path
+            d="M 212 245 C 208 305, 195 360, 189 490"
+            fill="none"
+            stroke={isDimActive("outseam") ? "#ffffff" : "#3d3d3d"}
+            strokeWidth={isDimActive("outseam") ? "1.8" : "1"}
+            strokeDasharray={isDimActive("outseam") ? "none" : "3 2"}
+            filter={isDimActive("outseam") ? "url(#active-glow)" : undefined}
+            initial={{ pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={{ duration: 1.0, delay: 1.1 }}
+          />
+          <line x1="206" y1="245" x2="218" y2="245" stroke={isDimActive("outseam") ? "#fff" : "#555"} strokeWidth="1.2" />
+          <line x1="183" y1="490" x2="195" y2="490" stroke={isDimActive("outseam") ? "#fff" : "#555"} strokeWidth="1.2" />
+          <motion.line
+            x1="192"
+            y1="458"
+            x2="285"
+            y2="458"
+            stroke={isDimActive("outseam") ? "#fff" : "#282828"}
+            strokeWidth="0.8"
+            strokeDasharray="2 2"
+            animate={{ strokeDashoffset: [0, -12] }}
+            transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+          />
+          <text
+            x="292"
+            y="461"
+            fill={isDimActive("outseam") ? "#ffffff" : "#888888"}
+            fontSize="8"
+            fontFamily="monospace"
+            letterSpacing="0.14em"
+            className="transition-colors duration-200"
+          >
+            OUTSEAM {currentValues?.outseam ? `[${currentValues.outseam}]` : ""}
           </text>
         </g>
 
         {/* Precision Crosshairs in corners */}
         <g stroke="#333" strokeWidth="1">
           <path d="M 15 25 L 25 25 M 20 20 L 20 30" />
-          <path d="M 325 25 L 335 25 M 330 20 L 330 30" />
+          <path d="M 395 25 L 405 25 M 400 20 L 400 30" />
           <path d="M 15 535 L 25 535 M 20 530 L 20 540" />
-          <path d="M 325 535 L 335 535 M 330 530 L 330 540" />
+          <path d="M 395 535 L 405 535 M 400 530 L 400 540" />
         </g>
       </svg>
     </div>

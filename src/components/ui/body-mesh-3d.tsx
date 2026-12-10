@@ -31,9 +31,12 @@ export function BodyMesh3D({
 }: BodyMesh3DProps) {
   const mountRef = React.useRef<HTMLDivElement | null>(null);
   const [hoveredZone, setHoveredZone] = React.useState<string | null>(null);
+  const [webglError, setWebglError] = React.useState<boolean>(false);
   const resetCallbackRef = React.useRef<(() => void) | null>(null);
 
   const activeZone = activeDimension || hoveredZone;
+  const activeZoneRef = React.useRef<string | null>(activeZone);
+  activeZoneRef.current = activeZone;
 
   React.useEffect(() => {
     const mount = mountRef.current;
@@ -41,6 +44,19 @@ export function BodyMesh3D({
 
     const width = mount.clientWidth || 380;
     const height = mount.clientHeight || 540;
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance",
+      });
+    } catch {
+      setWebglError(true);
+      return;
+    }
 
     // 1. SCENE, CAMERA, RENDERER
     const scene = new THREE.Scene();
@@ -49,6 +65,7 @@ export function BodyMesh3D({
     const camera = new THREE.PerspectiveCamera(fov, width / height, 0.1, 1000);
 
     const updateCameraFraming = (w: number, h: number) => {
+      if (w <= 0 || h <= 0) return;
       const aspect = w / h;
       camera.aspect = aspect;
       // Base distance: 242 gives ~162 units of visible vertical height.
@@ -63,17 +80,18 @@ export function BodyMesh3D({
 
     updateCameraFraming(width, height);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.35;
     mount.appendChild(renderer.domElement);
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError(true);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
 
     // 2. STUDIO SCIENTIFIC LIGHTING RIG
     const ambientLight = new THREE.AmbientLight(0x283244, 2.8);
@@ -527,16 +545,16 @@ export function BodyMesh3D({
     }
 
     // 8. ANIMATION LOOP
-    let animId: number;
+    let animId: number = 0;
+    let isDisposed = false;
     const startTime = performance.now();
 
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-
+    const renderFrame = () => {
       const elapsed = (performance.now() - startTime) / 1000;
+      const currentZone = activeZoneRef.current;
 
       // Sequential Entrance Reveal (0 to 0.8s)
-      const revealProgress = Math.min(elapsed / 0.8, 1);
+      const revealProgress = prefersReducedMotion ? 1 : Math.min(elapsed / 0.8, 1);
       const revealEase = 1 - Math.pow(1 - revealProgress, 3);
       silverMetalMat.opacity = 0.92 * revealEase;
       contourWireMat.opacity = 0.35 * revealEase;
@@ -545,35 +563,35 @@ export function BodyMesh3D({
       userRotationY += (targetRotationY - userRotationY) * 0.25;
       bodyGroup.rotation.y = userRotationY;
 
-      // Traveling Scan Beam (from shoulders Y: 42 to hips/inseam Y: -25)
-      const scanY = 9 + Math.sin(elapsed * 1.8) * 33;
+      // Traveling Scan Beam (static centered when reduced motion is enabled)
+      const scanY = prefersReducedMotion ? 16.5 : 9 + Math.sin(elapsed * 1.8) * 33;
       scanPlaneGroup.position.y = scanY;
 
       // Highlight active body segment
       Object.keys(segmentMeshes).forEach((key) => {
         const seg = segmentMeshes[key];
-        const isActive = activeZone && (key === activeZone || key.startsWith(activeZone));
+        const isActive = Boolean(currentZone && (key === currentZone || key.startsWith(currentZone)));
         seg.solid.material = isActive ? segmentHighlightMat : silverMetalMat;
       });
 
       // Caliper loops pulse
       Object.keys(caliperLoops).forEach((key) => {
         const loop = caliperLoops[key];
-        const isActive = activeZone === key;
+        const isActive = currentZone === key;
         const distToLaser = Math.abs(loop.baseY - scanY);
-        const laserPulse = Math.max(0, 1 - distToLaser / 8) * 0.12;
+        const laserPulse = prefersReducedMotion ? 0 : Math.max(0, 1 - distToLaser / 8) * 0.12;
         loop.mesh.material = isActive ? activeRingMat : ringMat;
         loop.group.scale.setScalar(isActive ? 1.08 : 1.0 + laserPulse);
       });
 
       // Inseam guide dynamic lighting
-      const isInseamActive = activeZone === "inseam";
+      const isInseamActive = currentZone === "inseam";
       inseamMat.emissiveIntensity = isInseamActive ? 1.4 : 0.65;
       crotchNodeMesh.scale.setScalar(isInseamActive ? 1.35 : 1.0);
       hemNodeMesh.scale.setScalar(isInseamActive ? 1.35 : 1.0);
 
       // Outseam guide dynamic lighting
-      const isOutseamActive = activeZone === "outseam";
+      const isOutseamActive = currentZone === "outseam";
       outseamMat.emissiveIntensity = isOutseamActive ? 1.4 : 0.50;
       waistNodeMesh.scale.setScalar(isOutseamActive ? 1.35 : 1.0);
       outerHemNodeMesh.scale.setScalar(isOutseamActive ? 1.35 : 1.0);
@@ -581,45 +599,114 @@ export function BodyMesh3D({
       renderer.render(scene, camera);
     };
 
-    animate();
-
-    const handleResize = () => {
-      if (!mount) return;
-      const w = mount.clientWidth;
-      const h = mount.clientHeight;
-      updateCameraFraming(w, h);
-      renderer.setSize(w, h);
+    const animate = () => {
+      if (isDisposed) return;
+      animId = requestAnimationFrame(animate);
+      if (document.hidden) return;
+      renderFrame();
     };
 
+    if (prefersReducedMotion) {
+      renderFrame();
+    } else {
+      animate();
+    }
+
+    const handleResize = () => {
+      if (!mount || isDisposed) return;
+      const w = mount.clientWidth;
+      const h = mount.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      updateCameraFraming(w, h);
+      renderer.setSize(w, h);
+      if (prefersReducedMotion) renderFrame();
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(mount);
     window.addEventListener("resize", handleResize);
 
     return () => {
+      isDisposed = true;
       cancelAnimationFrame(animId);
+      resizeObserver?.disconnect();
       window.removeEventListener("resize", handleResize);
+      renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       if (interactive) {
         mount.removeEventListener("pointerdown", onPointerDown);
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("pointerup", onPointerUp);
       }
-      if (mount && renderer.domElement) {
+
+      // Dispose all geometries, materials, and textures
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      scene.traverse((obj) => {
+        if ((obj as any).geometry) {
+          const geo = (obj as any).geometry as THREE.BufferGeometry;
+          if (!disposedGeos.has(geo)) {
+            geo.dispose();
+            disposedGeos.add(geo);
+          }
+        }
+        if ((obj as any).material) {
+          const mat = (obj as any).material;
+          const mats = Array.isArray(mat) ? mat : [mat];
+          for (const m of mats) {
+            if (m && !disposedMats.has(m)) {
+              m.dispose();
+              disposedMats.add(m);
+            }
+          }
+        }
+      });
+      shadowTexture.dispose();
+
+      if (mount && renderer.domElement && mount.contains(renderer.domElement)) {
         mount.removeChild(renderer.domElement);
       }
       renderer.dispose();
     };
-  }, [interactive, activeZone]);
+  }, [interactive]);
 
-  const inseamVal = currentValues?.inseam ? String(currentValues.inseam) : "82";
-  const outseamVal = currentValues?.outseam
-    ? String(currentValues.outseam)
-    : String(Number(inseamVal) + 24);
+  const formatVal = (val?: number | string, fallbackDemo?: string) => {
+    if (val !== undefined && val !== null && val !== "" && !isNaN(Number(val))) {
+      return `${val} ${unit}`;
+    }
+    if (!currentValues && fallbackDemo) {
+      return `${fallbackDemo} ${unit}`;
+    }
+    return "—";
+  };
+
+  const shoulderDisplay = formatVal(currentValues?.shoulder, "46");
+  const chestDisplay = formatVal(currentValues?.chest, "98");
+  const waistDisplay = formatVal(currentValues?.waist, "84");
+  const hipDisplay = formatVal(currentValues?.hip, "102");
+  const inseamDisplay = formatVal(currentValues?.inseam, "82");
+  const outseamDisplay = formatVal(currentValues?.outseam, "106");
 
   return (
     <div className={`relative flex items-center justify-center select-none ${className}`}>
-      {/* 3D WebGL Canvas Mount */}
-      <div
-        ref={mountRef}
-        className="w-full h-[520px] sm:h-[580px] cursor-grab active:cursor-grabbing relative z-10"
-      />
+      {/* 3D WebGL Canvas Mount (or graceful monochrome schematic fallback if WebGL fails) */}
+      {webglError ? (
+        <div className="w-full h-[520px] sm:h-[580px] flex flex-col items-center justify-center border border-white/10 rounded-2xl bg-[#07080b] text-center px-6 relative z-10">
+          <div className="w-24 h-56 border border-dashed border-white/25 rounded-full flex items-center justify-center mb-3">
+            <span className="text-[10px] font-mono text-neutral-400 uppercase tracking-widest">
+              SCHEMATIC
+            </span>
+          </div>
+          <p className="text-[11px] font-mono text-neutral-400 uppercase">
+            3D WebGL unavailable — interactive caliper nodes remain active
+          </p>
+        </div>
+      ) : (
+        <div
+          ref={mountRef}
+          className="w-full h-[520px] sm:h-[580px] cursor-grab active:cursor-grabbing relative z-10"
+        />
+      )}
 
       {/* Precision Caliper HUD Overlay */}
       <div className="absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-3 sm:p-5">
@@ -646,126 +733,144 @@ export function BodyMesh3D({
           {/* ======================================================== */}
 
           {/* 01 Shoulders */}
-          <div
+          <button
+            type="button"
             onClick={() => onSelectDimension?.("shoulder")}
             onMouseEnter={() => setHoveredZone("shoulder")}
             onMouseLeave={() => setHoveredZone(null)}
+            onFocus={() => setHoveredZone("shoulder")}
+            onBlur={() => setHoveredZone(null)}
             style={{ top: "14%", left: "0px" }}
-            className={`absolute pointer-events-auto group flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl ${
+            className={`absolute pointer-events-auto group flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${
               activeZone === "shoulder"
                 ? "border-white bg-white/20 text-white"
                 : "border-white/15 bg-[#0a0c10]/90 text-neutral-300 hover:border-white/40 hover:text-white"
             }`}
           >
-            <span className="text-[9px] uppercase tracking-wider font-semibold">01 // SHOULDERS</span>
-            <span className="font-bold text-white text-[11px] font-mono">
-              {currentValues?.shoulder ? `${currentValues.shoulder} ${unit}` : "46 cm"}
+            <span className="text-[8px] sm:text-[9px] uppercase tracking-wider font-semibold">01 // SHOULDERS</span>
+            <span className="font-bold text-white text-[10px] sm:text-[11px] font-mono">
+              {shoulderDisplay}
             </span>
-          </div>
+          </button>
 
           {/* 03 Natural Waist */}
-          <div
+          <button
+            type="button"
             onClick={() => onSelectDimension?.("waist")}
             onMouseEnter={() => setHoveredZone("waist")}
             onMouseLeave={() => setHoveredZone(null)}
+            onFocus={() => setHoveredZone("waist")}
+            onBlur={() => setHoveredZone(null)}
             style={{ top: "38%", left: "0px" }}
-            className={`absolute pointer-events-auto group flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl ${
+            className={`absolute pointer-events-auto group flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${
               activeZone === "waist"
                 ? "border-white bg-white/20 text-white"
                 : "border-white/15 bg-[#0a0c10]/90 text-neutral-300 hover:border-white/40 hover:text-white"
             }`}
           >
-            <span className="text-[9px] uppercase tracking-wider font-semibold">03 // WAIST</span>
-            <span className="font-bold text-white text-[11px] font-mono">
-              {currentValues?.waist ? `${currentValues.waist} ${unit}` : "84 cm"}
+            <span className="text-[8px] sm:text-[9px] uppercase tracking-wider font-semibold">03 // WAIST</span>
+            <span className="font-bold text-white text-[10px] sm:text-[11px] font-mono">
+              {waistDisplay}
             </span>
-          </div>
+          </button>
 
           {/* 05 Inner Inseam (Safely beside inner leg at 62%, WELL ABOVE the feet) */}
-          <div
+          <button
+            type="button"
             onClick={() => onSelectDimension?.("inseam")}
             onMouseEnter={() => setHoveredZone("inseam")}
             onMouseLeave={() => setHoveredZone(null)}
+            onFocus={() => setHoveredZone("inseam")}
+            onBlur={() => setHoveredZone(null)}
             style={{ top: "62%", left: "0px" }}
-            className={`absolute pointer-events-auto group flex flex-col gap-0.5 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl ${
+            className={`absolute pointer-events-auto group flex flex-col items-start gap-0.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 ${
               activeZone === "inseam"
                 ? "border-cyan-300 bg-cyan-950/40 text-cyan-200 ring-1 ring-cyan-400/50"
                 : "border-cyan-500/30 bg-[#0a0c10]/90 text-neutral-300 hover:border-cyan-400 hover:text-white"
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[9px] uppercase tracking-wider font-semibold text-cyan-200">05 // INSEAM</span>
-              <span className="font-bold text-white text-[11px] font-mono">
-                {inseamVal} {unit}
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+              <span className="text-[8px] sm:text-[9px] uppercase tracking-wider font-semibold text-cyan-200">05 // INSEAM</span>
+              <span className="font-bold text-white text-[10px] sm:text-[11px] font-mono">
+                {inseamDisplay}
               </span>
             </div>
-            <span className="text-[7.5px] text-cyan-400/80 font-mono tracking-tight">
+            <span className="text-[7px] sm:text-[7.5px] text-cyan-400/80 font-mono tracking-tight">
               CROTCH SEAM → HEM (INNER)
             </span>
-          </div>
+          </button>
 
           {/* ======================================================== */}
           {/* RIGHT FLANK: 02 Chest (25%), 04 Hips (49%), 06 Outseam (73%) */}
           {/* ======================================================== */}
 
           {/* 02 Chest / Bust */}
-          <div
+          <button
+            type="button"
             onClick={() => onSelectDimension?.("chest")}
             onMouseEnter={() => setHoveredZone("chest")}
             onMouseLeave={() => setHoveredZone(null)}
+            onFocus={() => setHoveredZone("chest")}
+            onBlur={() => setHoveredZone(null)}
             style={{ top: "25%", right: "0px" }}
-            className={`absolute pointer-events-auto group flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl ${
+            className={`absolute pointer-events-auto group flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${
               activeZone === "chest"
                 ? "border-white bg-white/20 text-white"
                 : "border-white/15 bg-[#0a0c10]/90 text-neutral-300 hover:border-white/40 hover:text-white"
             }`}
           >
-            <span className="text-[9px] uppercase tracking-wider font-semibold">02 // CHEST</span>
-            <span className="font-bold text-white text-[11px] font-mono">
-              {currentValues?.chest ? `${currentValues.chest} ${unit}` : "98 cm"}
+            <span className="text-[8px] sm:text-[9px] uppercase tracking-wider font-semibold">02 // CHEST</span>
+            <span className="font-bold text-white text-[10px] sm:text-[11px] font-mono">
+              {chestDisplay}
             </span>
-          </div>
+          </button>
 
           {/* 04 Pelvic Seat / Hips */}
-          <div
+          <button
+            type="button"
             onClick={() => onSelectDimension?.("hip")}
             onMouseEnter={() => setHoveredZone("hip")}
             onMouseLeave={() => setHoveredZone(null)}
+            onFocus={() => setHoveredZone("hip")}
+            onBlur={() => setHoveredZone(null)}
             style={{ top: "49%", right: "0px" }}
-            className={`absolute pointer-events-auto group flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl ${
+            className={`absolute pointer-events-auto group flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${
               activeZone === "hip"
                 ? "border-white bg-white/20 text-white"
                 : "border-white/15 bg-[#0a0c10]/90 text-neutral-300 hover:border-white/40 hover:text-white"
             }`}
           >
-            <span className="text-[9px] uppercase tracking-wider font-semibold">04 // HIPS</span>
-            <span className="font-bold text-white text-[11px] font-mono">
-              {currentValues?.hip ? `${currentValues.hip} ${unit}` : "102 cm"}
+            <span className="text-[8px] sm:text-[9px] uppercase tracking-wider font-semibold">04 // HIPS</span>
+            <span className="font-bold text-white text-[10px] sm:text-[11px] font-mono">
+              {hipDisplay}
             </span>
-          </div>
+          </button>
 
           {/* 06 Outer Outseam (Safely beside outer leg at 73%, WELL ABOVE the feet) */}
-          <div
+          <button
+            type="button"
             onClick={() => onSelectDimension?.("outseam")}
             onMouseEnter={() => setHoveredZone("outseam")}
             onMouseLeave={() => setHoveredZone(null)}
+            onFocus={() => setHoveredZone("outseam")}
+            onBlur={() => setHoveredZone(null)}
             style={{ top: "73%", right: "0px" }}
-            className={`absolute pointer-events-auto group flex flex-col gap-0.5 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl ${
+            className={`absolute pointer-events-auto group flex flex-col items-start gap-0.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-xs font-mono transition-all duration-200 cursor-pointer shadow-xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 ${
               activeZone === "outseam"
                 ? "border-amber-300 bg-amber-950/40 text-amber-200 ring-1 ring-amber-400/50"
                 : "border-amber-500/30 bg-[#0a0c10]/90 text-neutral-300 hover:border-amber-400 hover:text-white"
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[9px] uppercase tracking-wider font-semibold text-amber-200">06 // OUTSEAM</span>
-              <span className="font-bold text-white text-[11px] font-mono">
-                {outseamVal} {unit}
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+              <span className="text-[8px] sm:text-[9px] uppercase tracking-wider font-semibold text-amber-200">06 // OUTSEAM</span>
+              <span className="font-bold text-white text-[10px] sm:text-[11px] font-mono">
+                {outseamDisplay}
               </span>
             </div>
-            <span className="text-[7.5px] text-amber-300/80 font-mono tracking-tight">
+            <span className="text-[7px] sm:text-[7.5px] text-amber-300/80 font-mono tracking-tight">
               WAISTBAND → HEM (OUTER)
             </span>
-          </div>
+          </button>
         </div>
 
         {/* Footer Coordinate Ticks (At bottom ~94%, completely clear of the feet at 86-92%) */}

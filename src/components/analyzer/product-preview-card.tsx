@@ -3,21 +3,26 @@
 import { motion } from "framer-motion";
 import { ProductExtractionResult, ChartExtractionResult } from "@/lib/retailers/types";
 import { Badge } from "../ui/badge";
-import { AlertCircle, Tag, CheckCircle2 } from "lucide-react";
+import { AlertCircle, Tag, CheckCircle2, Layers } from "lucide-react";
 import { TRANSITION_EASE } from "@/lib/motion/variants";
 
 interface ProductPreviewCardProps {
   product: ProductExtractionResult;
   chart?: ChartExtractionResult;
+  selectedVariantId?: string;
+  onSelectVariant?: (variantId: string) => void;
   onOpenManualModal?: () => void;
 }
 
 export function ProductPreviewCard({
   product,
   chart,
+  selectedVariantId,
+  onSelectVariant,
   onOpenManualModal,
 }: ProductPreviewCardProps) {
   const needsManualChart = !chart || chart.status === "manual_required" || chart.status === "not_found";
+  const activeVariantId = selectedVariantId || product.selectedVariantId;
 
   return (
     <motion.div
@@ -108,6 +113,36 @@ export function ProductPreviewCard({
               </span>
             </div>
           </div>
+
+          {/* Product Variants Selector (if available) */}
+          {product.variants && product.variants.length > 0 && (
+            <div className="pt-2 space-y-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#777] uppercase tracking-wider">
+                <Layers className="w-3 h-3 text-[#666]" />
+                <span>Available Product Variants ({product.variants.length})</span>
+              </div>
+              <div className="flex flex-wrap gap-2 max-h-24 overflow-y-auto pr-1">
+                {product.variants.map((v) => {
+                  const isSelected = activeVariantId ? v.id === activeVariantId : false;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => onSelectVariant?.(v.id)}
+                      className={`px-2.5 py-1 text-[11px] font-mono rounded-lg border transition-colors ${
+                        isSelected
+                          ? "border-white bg-white text-black font-semibold"
+                          : "border-[#2b2b2b] bg-[#161616] text-[#999] hover:border-[#444] hover:text-white"
+                      }`}
+                    >
+                      {v.title || v.size || v.id}
+                      {v.price ? ` · $${v.price}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -135,9 +170,16 @@ export function ProductPreviewCard({
           )}
         </div>
       ) : (
-        <div className="p-4 rounded-2xl border border-emerald-900/40 bg-emerald-950/20 flex items-center gap-2.5 text-xs text-emerald-300 font-mono">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Product-specific size dimensions successfully resolved from retailer feed.</span>
+        <div className="p-4 rounded-2xl border border-emerald-900/40 bg-emerald-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-300 font-mono">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Product-specific size dimensions successfully resolved from retailer feed.</span>
+          </div>
+          {chart?.chart?.sizes && chart.chart.sizes.length > 0 && (
+            <span className="text-[11px] text-emerald-400/80 bg-emerald-950/40 px-2.5 py-1 rounded-md border border-emerald-800/40 self-start sm:self-auto">
+              {chart.chart.sizes.length} sizes extracted ({chart.chart.sizes.map((s) => s.label).join(", ")})
+            </span>
+          )}
         </div>
       )}
     </motion.div>

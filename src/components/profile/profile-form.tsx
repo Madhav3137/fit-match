@@ -24,14 +24,16 @@ import {
   saveStoredProfile,
   deleteStoredProfile,
 } from "@/lib/storage/profile-storage";
-import { Check, Trash2, ArrowRight, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/lib/auth/auth-context";
+import { Check, Trash2, ShieldCheck, AlertTriangle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { TRANSITION_EASE } from "@/lib/motion/variants";
 
-type DimensionKey = "height" | "chest" | "waist" | "hip" | "shoulder" | "inseam";
+type DimensionKey = "height" | "chest" | "waist" | "hip" | "shoulder" | "inseam" | "outseam";
 
 export function ProfileForm() {
   const router = useRouter();
+  const { user } = useAuth();
 
   // Active highlighted dimension on SVG diagram
   const [activeDimension, setActiveDimension] = React.useState<DimensionKey | null>(null);
@@ -46,55 +48,128 @@ export function ProfileForm() {
   const [hip, setHip] = React.useState<string>("");
   const [shoulder, setShoulder] = React.useState<string>("");
   const [inseam, setInseam] = React.useState<string>("");
+  const [outseam, setOutseam] = React.useState<string>("");
   const [fitPreference, setFitPreference] = React.useState<"slim" | "regular" | "relaxed">("regular");
   const [consent, setConsent] = React.useState<boolean>(true);
 
   // Status & Validation
   const [errors, setErrors] = React.useState<Record<string, string>>({});
-  const [isSaved, setIsSaved] = React.useState<boolean>(false);
+  const [saveStatus, setSaveStatus] = React.useState<{
+    mode: "server" | "local" | "error";
+    message: string;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState<boolean>(false);
   const [hasExistingProfile, setHasExistingProfile] = React.useState<boolean>(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = React.useState<boolean>(false);
 
-  // Load existing profile from storage on mount
-  React.useEffect(() => {
-    const existing = getStoredProfile();
-    if (existing) {
-      setHasExistingProfile(true);
-      setFitPreference(existing.fitPreference || "regular");
-      setConsent(existing.consentToStore ?? true);
-      setUnit(existing.unit || "cm");
+  // Canonical measurements in cm to prevent rounding drift on repeated unit toggling
+  const canonicalCmRef = React.useRef<Partial<Record<DimensionKey, number | null>>>({});
 
-      const currUnit = existing.unit || "cm";
-      if (existing.heightCm) setHeight(String(displayFromCm(existing.heightCm, currUnit)));
-      if (existing.chestCm) setChest(String(displayFromCm(existing.chestCm, currUnit)));
-      if (existing.waistCm) setWaist(String(displayFromCm(existing.waistCm, currUnit)));
-      if (existing.hipCm) setHip(String(displayFromCm(existing.hipCm, currUnit)));
-      if (existing.shoulderCm) setShoulder(String(displayFromCm(existing.shoulderCm, currUnit)));
-      if (existing.inseamCm) setInseam(String(displayFromCm(existing.inseamCm, currUnit)));
+  const applyProfileToForm = React.useCallback((existing: MeasurementProfileData) => {
+    setHasExistingProfile(true);
+    setFitPreference(existing.fitPreference || "regular");
+    setConsent(existing.consentToStore ?? (existing as any).consent ?? true);
+    const currUnit = existing.unit || "cm";
+    setUnit(currUnit);
+
+    if (existing.heightCm) {
+      canonicalCmRef.current.height = existing.heightCm;
+      setHeight(String(displayFromCm(existing.heightCm, currUnit)));
+    }
+    if (existing.chestCm) {
+      canonicalCmRef.current.chest = existing.chestCm;
+      setChest(String(displayFromCm(existing.chestCm, currUnit)));
+    }
+    if (existing.waistCm) {
+      canonicalCmRef.current.waist = existing.waistCm;
+      setWaist(String(displayFromCm(existing.waistCm, currUnit)));
+    }
+    if (existing.hipCm) {
+      canonicalCmRef.current.hip = existing.hipCm;
+      setHip(String(displayFromCm(existing.hipCm, currUnit)));
+    }
+    if (existing.shoulderCm) {
+      canonicalCmRef.current.shoulder = existing.shoulderCm;
+      setShoulder(String(displayFromCm(existing.shoulderCm, currUnit)));
+    }
+    if (existing.inseamCm) {
+      canonicalCmRef.current.inseam = existing.inseamCm;
+      setInseam(String(displayFromCm(existing.inseamCm, currUnit)));
+    }
+    if (existing.outseamCm) {
+      canonicalCmRef.current.outseam = existing.outseamCm;
+      setOutseam(String(displayFromCm(existing.outseamCm, currUnit)));
     }
   }, []);
 
-  // Bidirectional unit toggle converter
+  // Load existing profile from server (if signed in) or localStorage on mount
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      if (user) {
+        try {
+          const res = await fetch("/api/profile");
+          if (!cancelled && res.ok) {
+            const data = await res.json();
+            if (data?.profile) {
+              applyProfileToForm(data.profile);
+              saveStoredProfile({
+                ...data.profile,
+                consentToStore: data.profile.consentToStore ?? data.profile.consent ?? true,
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fall back to local draft below
+        }
+      }
+
+      if (!cancelled) {
+        const existing = getStoredProfile();
+        if (existing) {
+          applyProfileToForm(existing);
+        }
+      }
+    }
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, applyProfileToForm]);
+
+  const handleInputChange = (dim: DimensionKey, val: string, setter: (v: string) => void) => {
+    setter(val);
+    if (!val || isNaN(Number(val))) {
+      canonicalCmRef.current[dim] = null;
+    } else {
+      canonicalCmRef.current[dim] = unit === "cm" ? Number(val) : normalizeToCm(Number(val), "in");
+    }
+  };
+
+  // Bidirectional unit toggle converter with canonical preservation (prevents drift)
   const handleUnitChange = (nextUnit: MeasurementUnit) => {
     if (nextUnit === unit) return;
 
-    const convertVal = (valStr: string) => {
-      if (!valStr || isNaN(Number(valStr))) return "";
-      const num = Number(valStr);
-      if (nextUnit === "in") {
-        return String(cmToInches(num));
-      } else {
-        return String(inchesToCm(num));
+    const getDisplayForDim = (dim: DimensionKey, currentDisplayStr: string) => {
+      const canonical = canonicalCmRef.current[dim];
+      if (canonical !== undefined && canonical !== null && !isNaN(canonical) && canonical > 0) {
+        return String(displayFromCm(canonical, nextUnit));
       }
+      if (!currentDisplayStr || isNaN(Number(currentDisplayStr))) return "";
+      const num = Number(currentDisplayStr);
+      return nextUnit === "in" ? String(cmToInches(num)) : String(inchesToCm(num));
     };
 
-    setHeight(convertVal(height));
-    setChest(convertVal(chest));
-    setWaist(convertVal(waist));
-    setHip(convertVal(hip));
-    setShoulder(convertVal(shoulder));
-    setInseam(convertVal(inseam));
+    setHeight((prev) => getDisplayForDim("height", prev));
+    setChest((prev) => getDisplayForDim("chest", prev));
+    setWaist((prev) => getDisplayForDim("waist", prev));
+    setHip((prev) => getDisplayForDim("hip", prev));
+    setShoulder((prev) => getDisplayForDim("shoulder", prev));
+    setInseam((prev) => getDisplayForDim("inseam", prev));
+    setOutseam((prev) => getDisplayForDim("outseam", prev));
     setUnit(nextUnit);
     setErrors({});
   };
@@ -115,18 +190,29 @@ export function ProfileForm() {
     e.preventDefault();
     setIsSubmitting(true);
     setErrors({});
+    setSaveStatus(null);
 
-    // 1. Convert display values to normalized centimeters
-    const norm = (val: string) => (val ? normalizeToCm(Number(val), unit) : undefined);
+    // 1. Convert display values to normalized centimeters (prefer canonical cm ref to avoid unit-toggle rounding drift)
+    const resolveCm = (dim: DimensionKey, val: string): number | undefined => {
+      if (!val || val.trim() === "") return undefined;
+      const canonical = canonicalCmRef.current[dim];
+      if (canonical !== undefined && canonical !== null && Number.isFinite(canonical) && canonical > 0) {
+        return Math.round(canonical * 10) / 10;
+      }
+      return normalizeToCm(Number(val), unit);
+    };
+    const existing = getStoredProfile();
 
     const payloadCandidate: Partial<MeasurementProfileData> = {
+      id: existing?.id,
       unit,
-      heightCm: height ? norm(height) : (NaN as any),
-      chestCm: chest ? norm(chest) : (NaN as any),
-      waistCm: waist ? norm(waist) : (NaN as any),
-      hipCm: hip ? norm(hip) : null,
-      shoulderCm: shoulder ? norm(shoulder) : null,
-      inseamCm: inseam ? norm(inseam) : null,
+      heightCm: height ? resolveCm("height", height) : (NaN as any),
+      chestCm: chest ? resolveCm("chest", chest) : (NaN as any),
+      waistCm: waist ? resolveCm("waist", waist) : (NaN as any),
+      hipCm: hip ? resolveCm("hip", hip) : null,
+      shoulderCm: shoulder ? resolveCm("shoulder", shoulder) : null,
+      inseamCm: inseam ? resolveCm("inseam", inseam) : null,
+      outseamCm: outseam ? resolveCm("outseam", outseam) : null,
       fitPreference,
       consentToStore: consent,
     };
@@ -150,39 +236,96 @@ export function ProfileForm() {
     // 3. Save to localStorage
     saveStoredProfile(validData);
 
-    // 4. Send to server-side Route Handler
-    try {
-      await fetch("/api/profile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(validData),
+    // 4. Synchronize with server if authenticated; otherwise clearly indicate guest local-only save
+    let syncSucceeded = false;
+    if (user) {
+      try {
+        const res = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(validData),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.profile) {
+          saveStoredProfile({
+            ...data.profile,
+            consentToStore: data.profile.consentToStore ?? validData.consentToStore,
+          });
+          setSaveStatus({
+            mode: "server",
+            message: "SAVED TO ACCOUNT",
+          });
+          syncSucceeded = true;
+        } else {
+          setSaveStatus({
+            mode: "error",
+            message: data?.error?.message || `Server save failed (${res.status}). Saved locally only.`,
+          });
+        }
+      } catch {
+        setSaveStatus({
+          mode: "error",
+          message: "Network error during server sync. Saved locally only.",
+        });
+      }
+    } else {
+      setSaveStatus({
+        mode: "local",
+        message: "SAVED LOCALLY (GUEST MODE)",
       });
-    } catch (err) {
-      console.warn("Server sync skipped, saved locally", err);
+      syncSucceeded = true;
     }
 
     setIsSubmitting(false);
-    setIsSaved(true);
     setHasExistingProfile(true);
 
+    if (syncSucceeded && typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const returnUrl = params.get("returnUrl");
+      if (returnUrl && returnUrl.startsWith("/")) {
+        setTimeout(() => {
+          router.push(returnUrl);
+        }, 800);
+      }
+    }
+
     setTimeout(() => {
-      setIsSaved(false);
-    }, 3500);
+      setSaveStatus(null);
+    }, 4500);
   };
 
   const handleDelete = async () => {
-    deleteStoredProfile();
-    try {
-      await fetch("/api/profile", { method: "DELETE" });
-    } catch (e) {
-      console.warn("Server delete skipped", e);
+    setSaveStatus(null);
+    if (user) {
+      try {
+        const res = await fetch("/api/profile", { method: "DELETE" });
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          setSaveStatus({
+            mode: "error",
+            message: data?.error?.message || `Failed to delete server profile (${res.status}).`,
+          });
+          setShowDeleteConfirm(false);
+          return;
+        }
+      } catch {
+        setSaveStatus({
+          mode: "error",
+          message: "Network error deleting server profile.",
+        });
+        setShowDeleteConfirm(false);
+        return;
+      }
     }
+    deleteStoredProfile();
+    canonicalCmRef.current = {};
     setHeight("");
     setChest("");
     setWaist("");
     setHip("");
     setShoulder("");
     setInseam("");
+    setOutseam("");
     setHasExistingProfile(false);
     setShowDeleteConfirm(false);
   };
@@ -219,6 +362,7 @@ export function ProfileForm() {
               hip,
               shoulder,
               inseam,
+              outseam,
             }}
             unit={unit}
           />
@@ -260,7 +404,9 @@ export function ProfileForm() {
                 Body Dimensions
               </h2>
               <p className="text-xs text-[#888] font-mono mt-0.5">
-                Measurements are normalized and encrypted.
+                {user
+                  ? "Normalized to cm and persisted to your account."
+                  : "Guest mode: saved in browser storage only. Sign in to sync across devices."}
               </p>
             </div>
             <UnitToggle unit={unit} onChange={handleUnitChange} />
@@ -287,7 +433,7 @@ export function ProfileForm() {
                 onFocusDimension={() => setActiveDimension("height")}
                 onBlurDimension={() => setActiveDimension(null)}
                 onChange={(val) => {
-                  setHeight(val);
+                  handleInputChange("height", val, setHeight);
                   setErrors((prev) => ({ ...prev, heightCm: "" }));
                 }}
               />
@@ -306,7 +452,7 @@ export function ProfileForm() {
                 onFocusDimension={() => setActiveDimension("chest")}
                 onBlurDimension={() => setActiveDimension(null)}
                 onChange={(val) => {
-                  setChest(val);
+                  handleInputChange("chest", val, setChest);
                   setErrors((prev) => ({ ...prev, chestCm: "" }));
                 }}
               />
@@ -325,7 +471,7 @@ export function ProfileForm() {
                 onFocusDimension={() => setActiveDimension("waist")}
                 onBlurDimension={() => setActiveDimension(null)}
                 onChange={(val) => {
-                  setWaist(val);
+                  handleInputChange("waist", val, setWaist);
                   setErrors((prev) => ({ ...prev, waistCm: "" }));
                 }}
               />
@@ -343,7 +489,7 @@ export function ProfileForm() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Shoulders */}
               <MeasurementInput
                 id="shoulder"
@@ -357,7 +503,7 @@ export function ProfileForm() {
                 onFocusDimension={() => setActiveDimension("shoulder")}
                 onBlurDimension={() => setActiveDimension(null)}
                 onChange={(val) => {
-                  setShoulder(val);
+                  handleInputChange("shoulder", val, setShoulder);
                   setErrors((prev) => ({ ...prev, shoulderCm: "" }));
                 }}
               />
@@ -375,7 +521,7 @@ export function ProfileForm() {
                 onFocusDimension={() => setActiveDimension("hip")}
                 onBlurDimension={() => setActiveDimension(null)}
                 onChange={(val) => {
-                  setHip(val);
+                  handleInputChange("hip", val, setHip);
                   setErrors((prev) => ({ ...prev, hipCm: "" }));
                 }}
               />
@@ -393,10 +539,100 @@ export function ProfileForm() {
                 onFocusDimension={() => setActiveDimension("inseam")}
                 onBlurDimension={() => setActiveDimension(null)}
                 onChange={(val) => {
-                  setInseam(val);
+                  handleInputChange("inseam", val, setInseam);
                   setErrors((prev) => ({ ...prev, inseamCm: "" }));
                 }}
               />
+
+              {/* Outseam */}
+              <MeasurementInput
+                id="outseam"
+                label="Outseam"
+                unit={unit}
+                value={outseam}
+                error={errors.outseamCm}
+                tip="Measure vertically along the outer side of the leg from the top of the waistband down to the bottom hem."
+                guideMin={getGuideBounds("outseam").min}
+                guideMax={getGuideBounds("outseam").max}
+                onFocusDimension={() => setActiveDimension("outseam")}
+                onBlurDimension={() => setActiveDimension(null)}
+                onChange={(val) => {
+                  handleInputChange("outseam", val, setOutseam);
+                  setErrors((prev) => ({ ...prev, outseamCm: "" }));
+                }}
+              />
+            </div>
+
+            {/* Category Measurement Readiness Indicators */}
+            <div className="p-4 rounded-2xl border border-[#222] bg-[#101010] space-y-3">
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[#777]">
+                <span>Category Coverage Readiness</span>
+                <span>Deterministic Rules</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+                {/* Tops / Outerwear */}
+                <div className="p-2.5 rounded-xl border border-[#1e1e1e] bg-[#141414] space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-white font-semibold">Tops / Coats</span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded ${
+                        chest && waist
+                          ? "text-emerald-400 bg-emerald-950/50"
+                          : "text-amber-400 bg-amber-950/50"
+                      }`}
+                    >
+                      {chest && waist ? "READY" : "CHEST NEEDED"}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#777]">
+                    {shoulder ? "Includes shoulder caliper." : "Shoulder optional for blazers."}
+                  </p>
+                </div>
+
+                {/* Trousers */}
+                <div className="p-2.5 rounded-xl border border-[#1e1e1e] bg-[#141414] space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-white font-semibold">Trousers</span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded ${
+                        waist
+                          ? "text-emerald-400 bg-emerald-950/50"
+                          : "text-amber-400 bg-amber-950/50"
+                      }`}
+                    >
+                      {waist ? "READY" : "WAIST NEEDED"}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#777]">
+                    {inseam || outseam
+                      ? "Leg length calibrated."
+                      : "Provide inseam/outseam for hem fit."}
+                  </p>
+                </div>
+
+                {/* Dresses */}
+                <div className="p-2.5 rounded-xl border border-[#1e1e1e] bg-[#141414] space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-white font-semibold">Dresses</span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded ${
+                        chest && waist && hip
+                          ? "text-emerald-400 bg-emerald-950/50"
+                          : "text-[#888] bg-[#181818]"
+                      }`}
+                    >
+                      {chest && waist && hip ? "READY" : "HIPS RECOMMENDED"}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#777]">
+                    {hip ? "Curvature calibrated." : "Hips recommended for fitted gowns."}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[10px] text-[#666] leading-relaxed">
+                * FITMATCH never fabricates default measurements. Omitted optional dimensions are never
+                silently substituted or inferred.
+              </p>
             </div>
           </div>
 
@@ -437,21 +673,33 @@ export function ProfileForm() {
           <div className="pt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
             <div className="flex items-center gap-2 text-xs font-mono text-[#666]">
               <ShieldCheck className="w-4 h-4 text-neutral-400" />
-              <span>DETERMINISTIC // ENCRYPTED STORAGE</span>
+              <span>
+                {user ? "DETERMINISTIC // ACCOUNT DATABASE" : "DETERMINISTIC // LOCAL BROWSER STORAGE"}
+              </span>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <AnimatePresence>
-                {isSaved && (
+                {saveStatus && (
                   <motion.div
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="flex items-center gap-1.5 text-xs font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 px-3 py-2 rounded-lg"
+                    className={`flex items-center gap-1.5 text-xs font-mono px-3 py-2 rounded-lg border ${
+                      saveStatus.mode === "server"
+                        ? "text-emerald-400 bg-emerald-950/40 border-emerald-800/60"
+                        : saveStatus.mode === "local"
+                        ? "text-amber-300 bg-amber-950/30 border-amber-800/60"
+                        : "text-red-300 bg-red-950/40 border-red-800/60"
+                    }`}
                   >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>PROFILE SAVED</span>
+                    {saveStatus.mode === "error" ? (
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{saveStatus.message}</span>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -470,7 +718,7 @@ export function ProfileForm() {
 
         {/* Delete Confirmation Modal */}
         {showDeleteConfirm && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
             <div className="max-w-md w-full p-6 rounded-2xl border border-[#303030] bg-[#121212] space-y-4">
               <h3 className="text-base font-bold uppercase text-white">
                 Delete Measurement Profile?

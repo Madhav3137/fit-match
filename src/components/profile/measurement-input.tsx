@@ -50,13 +50,13 @@ export function MeasurementInput({
           : "border-[#242424] bg-[#0f0f0f] hover:border-[#383838]"
       }`}
     >
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-2 mb-2 min-w-0">
+        <div className="flex items-center flex-wrap gap-1.5 min-w-0">
           <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wider text-white">
             {label}
           </label>
           <span
-            className={`text-[9px] font-mono tracking-wider uppercase px-1.5 py-0.5 rounded border transition-colors ${
+            className={`text-[9px] font-mono tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap transition-colors ${
               required
                 ? "border-neutral-700 bg-white/5 text-neutral-300"
                 : "border-transparent text-[#666]"
@@ -66,7 +66,7 @@ export function MeasurementInput({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {isValid && (
             <motion.span
               initial={{ scale: 0, opacity: 0 }}

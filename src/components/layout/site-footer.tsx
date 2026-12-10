@@ -3,7 +3,7 @@ import { Container } from "./container";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-[#222226] bg-[#050507] text-neutral-400 py-10 relative z-20">
+    <footer className="border-t border-[#222226] bg-[#050507] text-neutral-400 py-10 relative z-10">
       <Container>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#1c1c1c]">
           {/* Brand Col */}
