@@ -24,6 +24,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify Drizzle migration snapshots
+        run: npx drizzle-kit check
+
       - name: Run ESLint
         run: npm run lint
 

@@ -10,7 +10,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:check": "drizzle-kit check",
+    "db:migrate": "drizzle-kit migrate"
   },
   "keywords": [],
   "author": "",

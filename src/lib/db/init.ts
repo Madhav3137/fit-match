@@ -1,3 +1,9 @@
+/**
+ * Schema bootstrap statements strictly for ephemeral in-memory PGlite in local
+ * development and unit tests (when DATABASE_URL is not configured).
+ * NEVER executed against PostgreSQL in production; Drizzle migrations under /drizzle
+ * are the single authoritative schema mechanism for PostgreSQL.
+ */
 export const DDL_STATEMENTS = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
