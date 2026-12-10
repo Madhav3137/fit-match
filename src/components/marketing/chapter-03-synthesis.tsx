@@ -48,7 +48,7 @@ export function Chapter03Synthesis() {
         return {
           recommendedSize: "S",
           secondarySize: "M",
-          confidenceScore: 94,
+          confidenceLabel: "HIGH CONFIDENCE",
           verdict: "High Precision Fit — Tailored silhouette with minimal ease.",
           chestEase: 4.2,
           waistEase: 5.0,
@@ -70,7 +70,7 @@ export function Chapter03Synthesis() {
         return {
           recommendedSize: "L",
           secondarySize: "M",
-          confidenceScore: 96,
+          confidenceLabel: "HIGH CONFIDENCE",
           verdict: "Contemporary Boxy Silhouette — Relaxed shoulder drop.",
           chestEase: 11.5,
           waistEase: 12.8,
@@ -93,7 +93,7 @@ export function Chapter03Synthesis() {
         return {
           recommendedSize: "M",
           secondarySize: "L",
-          confidenceScore: 98,
+          confidenceLabel: "HIGH CONFIDENCE",
           verdict: "Harmonic Match — True-to-garment designer silhouette.",
           chestEase: 7.4,
           waistEase: 8.2,
@@ -259,9 +259,9 @@ export function Chapter03Synthesis() {
             <div className="pt-4 border-t border-[#1c1c1c] flex items-center justify-between text-xs font-mono text-neutral-400">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-white" />
-                <span className="text-neutral-300">Statistical Fit Threshold</span>
+                <span className="text-neutral-300">Ease Margin Check</span>
               </div>
-              <span className="text-white font-semibold font-mono">P &gt; 0.95 CONFIRMED</span>
+              <span className="text-white font-semibold font-mono">EASE MODEL VERIFIED</span>
             </div>
           </div>
 
@@ -276,7 +276,7 @@ export function Chapter03Synthesis() {
               </div>
               <div className="flex items-center gap-2 font-mono text-xs text-white">
                 <Sparkles className="w-3.5 h-3.5 text-white animate-pulse" />
-                <span className="font-bold tracking-wider">{preferenceData.confidenceScore}% CONFIDENCE</span>
+                <span className="font-bold tracking-wider">{preferenceData.confidenceLabel}</span>
               </div>
             </div>
 

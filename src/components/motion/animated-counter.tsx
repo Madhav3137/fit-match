@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useInView, motion, useMotionValue, useSpring } from "framer-motion";
+import { useInView, useMotionValue, useSpring, useReducedMotion } from "framer-motion";
 
 interface AnimatedCounterProps {
   value: number;
@@ -15,33 +15,38 @@ export function AnimatedCounter({
   value,
   suffix = "",
   prefix = "",
-  duration = 2.0,
   className = "",
 }: AnimatedCounterProps) {
   const ref = React.useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, margin: "-50px" });
+  const inView = useInView(ref, { once: true, margin: "0px" });
+  const prefersReducedMotion = useReducedMotion();
 
-  const motionVal = useMotionValue(0);
+  const motionVal = useMotionValue(prefersReducedMotion ? value : 0);
   const springVal = useSpring(motionVal, {
     damping: 35,
     stiffness: 70,
     mass: 1,
   });
 
-  const [displayValue, setDisplayValue] = React.useState(0);
+  const [displayValue, setDisplayValue] = React.useState(prefersReducedMotion ? value : 0);
 
   React.useEffect(() => {
+    if (prefersReducedMotion) {
+      setDisplayValue(value);
+      return;
+    }
     if (inView) {
       motionVal.set(value);
     }
-  }, [inView, value, motionVal]);
+  }, [inView, value, motionVal, prefersReducedMotion]);
 
   React.useEffect(() => {
+    if (prefersReducedMotion) return;
     const unsubscribe = springVal.on("change", (latest) => {
       setDisplayValue(Math.round(latest));
     });
     return () => unsubscribe();
-  }, [springVal]);
+  }, [springVal, prefersReducedMotion]);
 
   return (
     <span ref={ref} className={className}>
@@ -51,4 +56,3 @@ export function AnimatedCounter({
     </span>
   );
 }
-

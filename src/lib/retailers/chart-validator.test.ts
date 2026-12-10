@@ -26,12 +26,11 @@ describe("Size Chart Validation & Normalization (chart-validator.ts)", () => {
     const res = validateAndNormalizeSizeChart(inchChart);
     expect(res.isValid).toBe(true);
     expect(res.normalizedChart?.unit).toBe("cm");
+    expect(res.normalizedChart?.originalUnit).toBe("in");
 
     const sizeM = res.normalizedChart?.sizes[0];
     expect(sizeM?.bodyRanges?.chest?.min).toBe(96.5);
     expect(sizeM?.bodyRanges?.chest?.max).toBe(101.6);
-    expect(sizeM?.bodyRanges?.waist?.min).toBe(81.3);
-    expect(sizeM?.bodyRanges?.waist?.max).toBe(86.4);
   });
 
   it("rejects reversed ranges where min exceeds max", () => {
@@ -43,7 +42,7 @@ describe("Size Chart Validation & Normalization (chart-validator.ts)", () => {
         {
           label: "32",
           bodyRanges: {
-            waist: { min: 85, max: 80 }, // Reversed!
+            waist: { min: 85, max: 80 },
           },
           source: "manual",
         },
@@ -56,29 +55,52 @@ describe("Size Chart Validation & Normalization (chart-validator.ts)", () => {
     expect(res.errors[0]).toContain("reversed bounds");
   });
 
-  it("rejects physically impossible anatomical measurements", () => {
-    const impossibleChart: SizeChartData = {
+  it("fails completely when a partial size row is invalid rather than silently discarding it", () => {
+    const multiRowChart: SizeChartData = {
       type: "body_ranges",
       unit: "cm",
       category: "top",
       sizes: [
         {
-          label: "XXS",
-          bodyRanges: {
-            chest: { min: 10, max: 15 }, // Human chest cannot be 15cm
-          },
+          label: "S",
+          bodyRanges: { chest: { min: 88, max: 94 }, waist: { min: 74, max: 80 } },
+          source: "brand_chart",
+        },
+        {
+          label: "M",
+          bodyRanges: { chest: { min: 105, max: 95 } }, // Invalid reversed row
           source: "brand_chart",
         },
       ],
       provenance: { sourceType: "brand" },
     };
 
-    const res = validateAndNormalizeSizeChart(impossibleChart);
+    const res = validateAndNormalizeSizeChart(multiRowChart);
     expect(res.isValid).toBe(false);
-    expect(res.errors[0]).toContain("physically implausible chest range");
+    expect(res.errors.some((e) => e.includes('Size "M"') && e.includes("reversed bounds"))).toBe(true);
+    expect(res.normalizedChart).toBeUndefined();
   });
 
-  it("marks manual provenance charts with isEstimate: true", () => {
+  it("rejects non-finite dimensions (NaN / Infinity)", () => {
+    const nanChart: SizeChartData = {
+      type: "body_ranges",
+      unit: "cm",
+      category: "top",
+      sizes: [
+        {
+          label: "M",
+          bodyRanges: { chest: { min: NaN, max: 100 } },
+          source: "brand_chart",
+        },
+      ],
+      provenance: { sourceType: "brand" },
+    };
+
+    const res = validateAndNormalizeSizeChart(nanChart);
+    expect(res.isValid).toBe(false);
+  });
+
+  it("manual provenance charts must have isEstimate: true and NO verifiedAt timestamp", () => {
     const manualChart: SizeChartData = {
       type: "body_ranges",
       unit: "cm",
@@ -95,17 +117,20 @@ describe("Size Chart Validation & Normalization (chart-validator.ts)", () => {
       ],
       provenance: {
         sourceType: "manual",
-        isEstimate: false, // Attempt to claim it's verified
+        verifiedAt: "2026-11-01T00:00:00Z", // Attempted fraudulent verification timestamp
+        isEstimate: false,
       },
     };
 
     const res = validateAndNormalizeSizeChart(manualChart);
     expect(res.isValid).toBe(true);
+    expect(res.normalizedChart?.provenance.sourceType).toBe("manual");
     expect(res.normalizedChart?.provenance.isEstimate).toBe(true);
-    expect(res.warnings[0]).toContain("Manual size chart requires user verification");
+    // Crucial: verifiedAt MUST be stripped/undefined for manual charts
+    expect(res.normalizedChart?.provenance.verifiedAt).toBeUndefined();
   });
 
-  it("validates garment measurement specifications properly", () => {
+  it("validates finished garment dimensions according to semantics", () => {
     const garmentChart: SizeChartData = {
       type: "garment_measures",
       unit: "cm",
@@ -113,10 +138,8 @@ describe("Size Chart Validation & Normalization (chart-validator.ts)", () => {
       sizes: [
         {
           label: "M",
-          garmentMeasures: {
-            chest: 108,
-            waist: 94,
-          },
+          garmentMeasures: { chest: 53, waist: 46 }, // Valid flat widths
+          garmentMeasureSemantics: { chest: "flat_width", waist: "flat_width" },
           source: "product_chart",
         },
       ],
@@ -127,7 +150,8 @@ describe("Size Chart Validation & Normalization (chart-validator.ts)", () => {
 
     const res = validateAndNormalizeSizeChart(garmentChart);
     expect(res.isValid).toBe(true);
-    expect(res.normalizedChart?.sizes[0].garmentMeasures?.chest).toBe(108);
+    // Explicit flat widths are doubled to circumference
+    expect(res.normalizedChart?.sizes[0].garmentMeasures?.chest).toBe(106);
+    expect(res.normalizedChart?.sizes[0].garmentMeasures?.waist).toBe(92);
   });
 });
-

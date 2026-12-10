@@ -14,7 +14,7 @@ export function ContinuousBackground() {
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-transparent"
+      className="fixed inset-0 pointer-events-none -z-10 overflow-hidden select-none bg-transparent"
     >
       {/* Precision Technical Architectural Grid Overlay */}
       <motion.div

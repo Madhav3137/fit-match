@@ -9,42 +9,115 @@ import { getStoredProfile } from "@/lib/storage/profile-storage";
 import { MeasurementProfileData } from "@/lib/validation/profile-schema";
 import { formatMeasurement } from "@/lib/units/converter";
 import {
+  getSavedAnalyses,
+  removeSavedAnalysis,
+  isHistoricalAnalysis,
+  SavedProductRecord,
+} from "@/lib/storage/saved-analyses-storage";
+import {
   UserCheck,
   History,
   ArrowRight,
   ExternalLink,
   PlusCircle,
   ShieldCheck,
+  Trash2,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  Cloud,
+  LogIn,
 } from "lucide-react";
-
-interface RecentAnalysisItem {
-  analysisId: string;
-  title: string;
-  brand: string;
-  recommendedSize: string;
-  confidence: "high" | "medium" | "low";
-  date: string;
-}
+import { useAuth } from "@/lib/auth/auth-context";
 
 export default function DashboardPage() {
+  const { user, openModal } = useAuth();
   const [profile, setProfile] = React.useState<MeasurementProfileData | null>(null);
-  const [recentAnalyses, setRecentAnalyses] = React.useState<RecentAnalysisItem[]>([]);
+  const [savedAnalyses, setSavedAnalyses] = React.useState<SavedProductRecord[]>([]);
+  const [totalCount, setTotalCount] = React.useState<number>(0);
+  const [hasMore, setHasMore] = React.useState<boolean>(false);
+  const [loadingMore, setLoadingMore] = React.useState<boolean>(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    // Load local profile
-    const p = getStoredProfile();
-    setProfile(p);
+    setActionError(null);
+    if (user) {
+      // Authoritative PostgreSQL data for authenticated users
+      fetch("/api/profile")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data) setProfile(data.profile ?? null);
+          else setProfile(getStoredProfile());
+        })
+        .catch(() => setProfile(getStoredProfile()));
 
-    // Load recent analyses from localStorage
-    try {
-      const stored = localStorage.getItem("fitmatch_recent_analyses");
-      if (stored) {
-        setRecentAnalyses(JSON.parse(stored));
-      }
-    } catch (e) {
-      console.warn("Could not read recent analyses", e);
+      fetch("/api/analyses?limit=20&offset=0")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && Array.isArray(data.analyses)) {
+            setSavedAnalyses(data.analyses);
+            setTotalCount(data.pagination?.total ?? data.analyses.length);
+            setHasMore(Boolean(data.pagination?.hasMore));
+          } else {
+            const local = getSavedAnalyses();
+            setSavedAnalyses(local);
+            setTotalCount(local.length);
+            setHasMore(false);
+          }
+        })
+        .catch(() => {
+          const local = getSavedAnalyses();
+          setSavedAnalyses(local);
+          setTotalCount(local.length);
+          setHasMore(false);
+        });
+    } else {
+      setProfile(getStoredProfile());
+      const local = getSavedAnalyses();
+      setSavedAnalyses(local);
+      setTotalCount(local.length);
+      setHasMore(false);
     }
-  }, []);
+  }, [user]);
+
+  const handleLoadMore = async () => {
+    if (!user || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`/api/analyses?limit=20&offset=${savedAnalyses.length}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.analyses)) {
+          setSavedAnalyses((prev) => [...prev, ...data.analyses]);
+          setTotalCount(data.pagination?.total ?? totalCount);
+          setHasMore(Boolean(data.pagination?.hasMore));
+        }
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleRemoveSaved = async (analysisId: string) => {
+    setActionError(null);
+    if (user) {
+      try {
+        const res = await fetch(`/api/analysis/${analysisId}`, { method: "DELETE" });
+        if (!res.ok && res.status !== 404) {
+          const err = await res.json().catch(() => null);
+          setActionError(err?.error?.message || "Failed to delete analysis from account.");
+          return;
+        }
+      } catch {
+        setActionError("Network error while deleting analysis.");
+        return;
+      }
+    }
+    removeSavedAnalysis(analysisId);
+    setSavedAnalyses((prev) => prev.filter((item) => item.analysisId !== analysisId));
+    setTotalCount((prev) => Math.max(0, prev - 1));
+  };
 
   return (
     <div className="flex-1 pt-32 pb-24 bg-[#080808]">
@@ -69,6 +142,30 @@ export default function DashboardPage() {
             </Link>
           </div>
         </div>
+
+        {/* Guest Auth Banner */}
+        {!user && (
+          <div className="mb-8 p-4 bg-[#0d0d10] border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <Cloud className="w-4 h-4 text-neutral-400 flex-shrink-0" />
+              <div>
+                <p className="text-xs font-mono tracking-wider text-neutral-200 uppercase">
+                  Local Wardrobe Session
+                </p>
+                <p className="text-xs text-neutral-400">
+                  You are currently browsing locally. Sign in to synchronize your sizing profile and analyses to persistent database storage.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => openModal("login")}
+              className="inline-flex items-center gap-2 px-3 py-1.5 bg-white text-black text-xs font-medium uppercase tracking-wider hover:bg-neutral-200 transition-colors self-start sm:self-auto"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           {/* Left Column: Universal Profile Summary */}
@@ -169,7 +266,9 @@ export default function DashboardPage() {
 
               <div className="pt-4 border-t border-[#1e1e1e] flex items-center gap-2 text-[10px] font-mono text-[#666]">
                 <ShieldCheck className="w-3.5 h-3.5 text-neutral-400" />
-                <span>END-TO-END CLIENT ENCRYPTED STORAGE</span>
+                <span>
+                  {user ? "AUTHENTICATED POSTGRESQL STORAGE" : "LOCAL BROWSER STORAGE (GUEST MODE)"}
+                </span>
               </div>
             </div>
           </div>
@@ -185,51 +284,140 @@ export default function DashboardPage() {
                   </span>
                 </div>
                 <span className="text-[10px] font-mono text-[#666]">
-                  {recentAnalyses.length} ITEMS STORED
+                  {totalCount || savedAnalyses.length} ITEMS STORED
                 </span>
               </div>
 
-              {recentAnalyses.length > 0 ? (
+              {actionError && (
+                <div className="p-3 rounded-xl border border-red-900/60 bg-red-950/20 text-red-300 text-xs font-mono">
+                  {actionError}
+                </div>
+              )}
+
+              {savedAnalyses.length > 0 ? (
                 <div className="divide-y divide-[#1e1e1e]">
-                  {recentAnalyses.map((item) => (
-                    <div
-                      key={item.analysisId}
-                      className="py-4 first:pt-0 last:pb-0 flex items-center justify-between gap-4 group"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono text-[#888] uppercase">
-                            {item.brand}
-                          </span>
-                          <span className="text-[10px] text-[#555] font-mono">• {item.date}</span>
-                        </div>
-                        <h4 className="text-sm font-semibold text-white tracking-tight group-hover:text-neutral-300 transition-colors">
-                          {item.title}
-                        </h4>
-                      </div>
+                  {savedAnalyses.map((item) => {
+                    const isHistorical = isHistoricalAnalysis(item, profile?.updatedAt);
+                    const prod = item.product;
+                    const rec = item.recommendation;
+                    const formattedDate = new Date(item.savedAt).toLocaleDateString();
 
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <span className="text-[10px] font-mono text-[#666] block uppercase">
-                            Fit Size
-                          </span>
-                          <span className="text-lg font-bold font-mono text-white">
-                            {item.recommendedSize}
-                          </span>
+                    return (
+                      <div
+                        key={item.analysisId}
+                        className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 group"
+                      >
+                        <div className="flex items-start gap-3.5">
+                          {/* Garment Image or Thumbnail */}
+                          <div className="w-12 h-12 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center overflow-hidden shrink-0">
+                            {prod?.imageUrl ? (
+                              <img
+                                src={prod.imageUrl}
+                                alt={prod.title || "Garment"}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-[10px] font-mono text-[#666] uppercase">
+                                {prod?.category?.[0] || "G"}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-mono text-[#888] uppercase">
+                                {prod?.brand || prod?.retailer || "Brand"}
+                              </span>
+                              <span className="text-[10px] text-[#555] font-mono">• {formattedDate}</span>
+                              {isHistorical && (
+                                <span className="inline-flex items-center gap-1 text-[9px] font-mono text-amber-400 bg-amber-950/40 border border-amber-800/40 px-1.5 py-0.5 rounded">
+                                  <Clock className="w-2.5 h-2.5" />
+                                  <span>Historical Snapshot</span>
+                                </span>
+                              )}
+                              {rec?.isVerified && (
+                                <span className="inline-flex items-center gap-1 text-[9px] font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-1.5 py-0.5 rounded">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  <span>Verified Chart</span>
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="text-sm font-semibold text-white tracking-tight group-hover:text-neutral-300 transition-colors">
+                              {prod?.title || "Garment Item"}
+                            </h4>
+                            {isHistorical && (
+                              <p className="text-[11px] text-amber-400/80 font-mono">
+                                Profile updated since analysis. Re-run analysis for current match.
+                              </p>
+                            )}
+                          </div>
                         </div>
 
-                        <Link href={`/result/${item.analysisId}`}>
+                        <div className="flex items-center justify-between sm:justify-end gap-3 self-end sm:self-auto">
+                          <div className="text-right pr-2">
+                            <span className="text-[10px] font-mono text-[#666] block uppercase">
+                              Fit Size
+                            </span>
+                            <span className="text-lg font-bold font-mono text-white">
+                              {rec?.recommendedSize || "—"}
+                            </span>
+                          </div>
+
+                          {/* Reanalyze link button */}
+                          <Link
+                            href={
+                              item.url
+                                ? `/analyze?url=${encodeURIComponent(item.url)}${
+                                    item.variantId ? `&variantId=${encodeURIComponent(item.variantId)}` : ""
+                                  }`
+                                : `/result/${item.analysisId}`
+                            }
+                          >
+                            <button
+                              type="button"
+                              className="p-2 rounded-lg border border-[#2a2a2a] bg-[#141414] text-[#888] hover:text-white hover:border-neutral-500 transition-colors"
+                              title="Re-run product analysis with current profile"
+                            >
+                              <RefreshCw className="w-4 h-4" />
+                            </button>
+                          </Link>
+
+                          {/* Inspect analysis link */}
+                          <Link href={`/result/${item.analysisId}`}>
+                            <button
+                              type="button"
+                              className="p-2 rounded-lg border border-[#2a2a2a] bg-[#141414] text-[#888] hover:text-white hover:border-neutral-500 transition-colors"
+                              title="Inspect recommendation"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </button>
+                          </Link>
+
+                          {/* Remove saved analysis */}
                           <button
                             type="button"
-                            className="p-2 rounded-lg border border-[#2a2a2a] bg-[#141414] text-[#888] hover:text-white hover:border-neutral-500 transition-colors"
-                            title="Inspect recommendation"
+                            onClick={() => handleRemoveSaved(item.analysisId)}
+                            className="p-2 rounded-lg border border-[#2a2a2a] bg-[#141414] text-[#888] hover:text-red-400 hover:border-red-900/50 transition-colors"
+                            title="Remove from saved history"
                           >
-                            <ExternalLink className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
-                        </Link>
+                        </div>
                       </div>
+                    );
+                  })}
+                  {hasMore && (
+                    <div className="pt-4 flex justify-center">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={loadingMore}
+                        onClick={handleLoadMore}
+                      >
+                        {loadingMore ? "Loading..." : "Load More History"}
+                      </Button>
                     </div>
-                  ))}
+                  )}
                 </div>
               ) : (
                 <div className="p-8 rounded-2xl border border-dashed border-[#282828] text-center space-y-3">

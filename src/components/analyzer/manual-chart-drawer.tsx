@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { Button } from "../ui/button";
-import { GarmentCategory } from "@/lib/retailers/types";
-import { X, Plus, Trash2, Sparkles, SlidersHorizontal } from "lucide-react";
+import { GarmentCategory, MeasurementSemantics } from "@/lib/retailers/types";
+import { X, Plus, Trash2, Info, AlertTriangle } from "lucide-react";
 import { getStoredProfile } from "@/lib/storage/profile-storage";
 
 interface ManualSizeRow {
@@ -27,6 +27,7 @@ interface ManualSizeRow {
   inseam?: number;
   outseam?: number;
   length?: number;
+  semantics?: Partial<Record<string, MeasurementSemantics>>;
 }
 
 interface ManualChartDrawerProps {
@@ -53,17 +54,17 @@ const DEFAULT_TROUSER_BODY_SIZES: ManualSizeRow[] = [
 ];
 
 const DEFAULT_TOP_GARMENT_SIZES: ManualSizeRow[] = [
-  { label: "S", chest: 100, waist: 88, shoulder: 44 },
-  { label: "M", chest: 106, waist: 94, shoulder: 46 },
-  { label: "L", chest: 112, waist: 100, shoulder: 48 },
-  { label: "XL", chest: 118, waist: 106, shoulder: 50 },
+  { label: "S", chest: 100, waist: 88, shoulder: 44, semantics: { chest: "circumference", waist: "circumference" } },
+  { label: "M", chest: 106, waist: 94, shoulder: 46, semantics: { chest: "circumference", waist: "circumference" } },
+  { label: "L", chest: 112, waist: 100, shoulder: 48, semantics: { chest: "circumference", waist: "circumference" } },
+  { label: "XL", chest: 118, waist: 106, shoulder: 50, semantics: { chest: "circumference", waist: "circumference" } },
 ];
 
 const DEFAULT_TROUSER_GARMENT_SIZES: ManualSizeRow[] = [
-  { label: "30", waist: 79, hip: 96, inseam: 80, outseam: 104 },
-  { label: "32", waist: 84, hip: 101, inseam: 81, outseam: 106 },
-  { label: "34", waist: 89, hip: 106, inseam: 82, outseam: 107 },
-  { label: "36", waist: 94, hip: 111, inseam: 83, outseam: 108 },
+  { label: "30", waist: 79, hip: 96, inseam: 80, outseam: 104, semantics: { waist: "circumference", hip: "circumference" } },
+  { label: "32", waist: 84, hip: 101, inseam: 81, outseam: 106, semantics: { waist: "circumference", hip: "circumference" } },
+  { label: "34", waist: 89, hip: 106, inseam: 82, outseam: 107, semantics: { waist: "circumference", hip: "circumference" } },
+  { label: "36", waist: 94, hip: 111, inseam: 83, outseam: 108, semantics: { waist: "circumference", hip: "circumference" } },
 ];
 
 export function ManualChartDrawer({
@@ -77,14 +78,39 @@ export function ManualChartDrawer({
   const [category, setCategory] = React.useState<GarmentCategory>(initialCategory);
   const [chartType, setChartType] = React.useState<"body_ranges" | "garment_measures">("body_ranges");
   const [unit, setUnit] = React.useState<"cm" | "in">("cm");
+  const [hasUserEdited, setHasUserEdited] = React.useState(false);
+  const [confirmedRetailerSource, setConfirmedRetailerSource] = React.useState(false);
   const [sizes, setSizes] = React.useState<ManualSizeRow[]>(
     initialCategory === "trousers" ? DEFAULT_TROUSER_BODY_SIZES : DEFAULT_TOP_BODY_SIZES
   );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    setCategory(initialCategory);
+    setHasUserEdited(false);
+    setConfirmedRetailerSource(false);
+    setSizes(
+      chartType === "garment_measures"
+        ? initialCategory === "trousers"
+          ? DEFAULT_TROUSER_GARMENT_SIZES
+          : DEFAULT_TOP_GARMENT_SIZES
+        : initialCategory === "trousers"
+          ? DEFAULT_TROUSER_BODY_SIZES
+          : DEFAULT_TOP_BODY_SIZES
+    );
+  }, [isOpen, initialCategory, chartType]);
+
+  const parseNumericInput = (raw: string): number | undefined => {
+    if (raw.trim() === "") return undefined;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+
   // Update sizes when category or chartType flips
   const handleCategoryChange = (cat: GarmentCategory) => {
     setCategory(cat);
+    setHasUserEdited(false);
     if (chartType === "garment_measures") {
       setSizes(cat === "trousers" ? DEFAULT_TROUSER_GARMENT_SIZES : DEFAULT_TOP_GARMENT_SIZES);
     } else {
@@ -94,6 +120,7 @@ export function ManualChartDrawer({
 
   const handleChartTypeChange = (type: "body_ranges" | "garment_measures") => {
     setChartType(type);
+    setHasUserEdited(false);
     if (type === "garment_measures") {
       setSizes(category === "trousers" ? DEFAULT_TROUSER_GARMENT_SIZES : DEFAULT_TOP_GARMENT_SIZES);
     } else {
@@ -102,31 +129,57 @@ export function ManualChartDrawer({
   };
 
   const addRow = () => {
+    setHasUserEdited(true);
     if (chartType === "body_ranges") {
       setSizes((prev) => [
         ...prev,
-        { label: `Size ${prev.length + 1}`, chestMin: 100, chestMax: 106, waistMin: 85, waistMax: 91 },
+        category === "trousers"
+          ? { label: `Size ${prev.length + 1}`, waistMin: 80, waistMax: 84, hipMin: 98, hipMax: 102, inseamMin: 79, inseamMax: 82 }
+          : { label: `Size ${prev.length + 1}`, chestMin: 100, chestMax: 106, waistMin: 85, waistMax: 91 },
       ]);
     } else {
       setSizes((prev) => [
         ...prev,
-        { label: `Size ${prev.length + 1}`, chest: 108, waist: 95 },
+        category === "trousers"
+          ? { label: `Size ${prev.length + 1}`, waist: 82, hip: 102, inseam: 80 }
+          : { label: `Size ${prev.length + 1}`, chest: 108, waist: 95 },
       ]);
     }
   };
 
   const removeRow = (index: number) => {
+    setHasUserEdited(true);
     setSizes((prev) => prev.filter((_, i) => i !== index));
   };
 
   const updateRow = (index: number, field: keyof ManualSizeRow, value: any) => {
+    setHasUserEdited(true);
     setSizes((prev) =>
       prev.map((row, i) => (i === index ? { ...row, [field]: value } : row))
     );
   };
 
+  const updateSemantics = (index: number, dim: string, sem: MeasurementSemantics) => {
+    setHasUserEdited(true);
+    setSizes((prev) =>
+      prev.map((row, i) =>
+        i === index
+          ? {
+              ...row,
+              semantics: { ...row.semantics, [dim]: sem },
+            }
+          : row
+      )
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!hasUserEdited && !confirmedRetailerSource) {
+      alert("Notice: You are using illustrative example presets. Please edit the values or check the confirmation box below to verify these match your retailer's published size guide.");
+      return;
+    }
 
     if (chartType === "body_ranges") {
       // Validate min/max ranges
@@ -158,7 +211,7 @@ export function ManualChartDrawer({
         }
 
         if (!hasRange) {
-          alert(`Size "${s.label}" must include at least one valid measurement range.`);
+          alert(`Size "${s.label}" must include at least one complete measurement range.`);
           return;
         }
       }
@@ -186,6 +239,38 @@ export function ManualChartDrawer({
 
     try {
       const storedProf = getStoredProfile();
+
+      // Format clean payload strictly conforming to chartType schema
+      const sanitizedSizes = sizes.map((s) => {
+        if (chartType === "body_ranges") {
+          return {
+            label: s.label,
+            chestMin: s.chestMin,
+            chestMax: s.chestMax,
+            waistMin: s.waistMin,
+            waistMax: s.waistMax,
+            hipMin: s.hipMin,
+            hipMax: s.hipMax,
+            inseamMin: s.inseamMin,
+            inseamMax: s.inseamMax,
+            outseamMin: s.outseamMin,
+            outseamMax: s.outseamMax,
+          };
+        } else {
+          return {
+            label: s.label,
+            chest: s.chest,
+            waist: s.waist,
+            hip: s.hip,
+            shoulder: s.shoulder,
+            inseam: s.inseam,
+            outseam: s.outseam,
+            length: s.length,
+            semantics: s.semantics,
+          };
+        }
+      });
+
       const res = await fetch("/api/analyze/manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -197,7 +282,7 @@ export function ManualChartDrawer({
           unit,
           profileData: storedProf || undefined,
           fitPreference: storedProf?.fitPreference || "regular",
-          sizes,
+          sizes: sanitizedSizes,
         }),
       });
 
@@ -220,7 +305,12 @@ export function ManualChartDrawer({
   const isTrouser = category === "trousers";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Manual chart calibration"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+    >
       <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#303030] bg-[#101010] p-6 sm:p-8 space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[#222]">
@@ -239,6 +329,14 @@ export function ManualChartDrawer({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Example Presets Notice Banner */}
+        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#141414] border border-[#262626] text-[11px] font-mono text-[#aaa]">
+          <Info className="w-4 h-4 text-[#888] shrink-0 mt-0.5" />
+          <div>
+            <span className="text-white font-semibold uppercase">Illustrative Presets Notice:</span> The initial values below are illustrative starting templates. Please replace or adjust them with actual published numbers from {brand}&apos;s sizing table.
+          </div>
         </div>
 
         {/* Configuration Row: Mode & Unit Selector */}
@@ -345,8 +443,8 @@ export function ManualChartDrawer({
             </button>
           </div>
 
-          <div className="border border-[#262626] rounded-xl overflow-hidden bg-[#0c0c0c]">
-            <table className="w-full text-left text-xs font-mono">
+          <div className="border border-[#262626] rounded-xl overflow-x-auto bg-[#0c0c0c]">
+            <table className="w-full min-w-[560px] text-left text-xs font-mono">
               <thead className="bg-[#141414] text-[#888] border-b border-[#222]">
                 <tr>
                   <th className="p-3 w-20">Size</th>
@@ -367,8 +465,8 @@ export function ManualChartDrawer({
                   ) : (
                     !isTrouser ? (
                       <>
-                        <th className="p-3">Chest Garment Width / Circumference</th>
-                        <th className="p-3">Waist Garment Width / Circumference</th>
+                        <th className="p-3">Chest Garment Dimension</th>
+                        <th className="p-3">Waist Garment Dimension</th>
                         <th className="p-3">Shoulder Width</th>
                       </>
                     ) : (
@@ -406,7 +504,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.chestMin ?? ""}
                                 placeholder="Min"
-                                onChange={(e) => updateRow(idx, "chestMin", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "chestMin", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[#555]">-</span>
@@ -414,7 +512,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.chestMax ?? ""}
                                 placeholder="Max"
-                                onChange={(e) => updateRow(idx, "chestMax", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "chestMax", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[10px] text-[#555]">{unit}</span>
@@ -428,7 +526,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.waistMin ?? ""}
                                 placeholder="Min"
-                                onChange={(e) => updateRow(idx, "waistMin", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "waistMin", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[#555]">-</span>
@@ -436,7 +534,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.waistMax ?? ""}
                                 placeholder="Max"
-                                onChange={(e) => updateRow(idx, "waistMax", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "waistMax", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[10px] text-[#555]">{unit}</span>
@@ -452,7 +550,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.waistMin ?? ""}
                                 placeholder="Min"
-                                onChange={(e) => updateRow(idx, "waistMin", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "waistMin", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[#555]">-</span>
@@ -460,7 +558,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.waistMax ?? ""}
                                 placeholder="Max"
-                                onChange={(e) => updateRow(idx, "waistMax", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "waistMax", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                             </div>
@@ -473,7 +571,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.hipMin ?? ""}
                                 placeholder="Min"
-                                onChange={(e) => updateRow(idx, "hipMin", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "hipMin", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[#555]">-</span>
@@ -481,7 +579,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.hipMax ?? ""}
                                 placeholder="Max"
-                                onChange={(e) => updateRow(idx, "hipMax", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "hipMax", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                             </div>
@@ -494,7 +592,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.inseamMin ?? ""}
                                 placeholder="Min"
-                                onChange={(e) => updateRow(idx, "inseamMin", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "inseamMin", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[#555]">-</span>
@@ -502,7 +600,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.inseamMax ?? ""}
                                 placeholder="Max"
-                                onChange={(e) => updateRow(idx, "inseamMax", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "inseamMax", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                             </div>
@@ -515,7 +613,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.outseamMin ?? ""}
                                 placeholder="Min"
-                                onChange={(e) => updateRow(idx, "outseamMin", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "outseamMin", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[#555]">-</span>
@@ -523,7 +621,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.outseamMax ?? ""}
                                 placeholder="Max"
-                                onChange={(e) => updateRow(idx, "outseamMax", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "outseamMax", parseNumericInput(e.target.value))}
                                 className="w-14 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                             </div>
@@ -541,10 +639,17 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.chest ?? ""}
                                 placeholder="Chest"
-                                onChange={(e) => updateRow(idx, "chest", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "chest", parseNumericInput(e.target.value))}
                                 className="w-20 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
-                              <span className="text-[10px] text-[#555]">{unit}</span>
+                              <select
+                                value={row.semantics?.chest || "circumference"}
+                                onChange={(e) => updateSemantics(idx, "chest", e.target.value as MeasurementSemantics)}
+                                className="bg-[#141414] border border-[#2a2a2a] text-[10px] text-[#888] rounded px-1 py-1 focus:text-white"
+                              >
+                                <option value="circumference">Circumference</option>
+                                <option value="flat_width">Flat Width</option>
+                              </select>
                             </div>
                           </td>
 
@@ -555,10 +660,17 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.waist ?? ""}
                                 placeholder="Waist"
-                                onChange={(e) => updateRow(idx, "waist", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "waist", parseNumericInput(e.target.value))}
                                 className="w-20 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
-                              <span className="text-[10px] text-[#555]">{unit}</span>
+                              <select
+                                value={row.semantics?.waist || "circumference"}
+                                onChange={(e) => updateSemantics(idx, "waist", e.target.value as MeasurementSemantics)}
+                                className="bg-[#141414] border border-[#2a2a2a] text-[10px] text-[#888] rounded px-1 py-1 focus:text-white"
+                              >
+                                <option value="circumference">Circumference</option>
+                                <option value="flat_width">Flat Width</option>
+                              </select>
                             </div>
                           </td>
 
@@ -569,7 +681,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.shoulder ?? ""}
                                 placeholder="Shoulder"
-                                onChange={(e) => updateRow(idx, "shoulder", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "shoulder", parseNumericInput(e.target.value))}
                                 className="w-20 bg-[#181818] border border-[#303030] rounded px-2 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[10px] text-[#555]">{unit}</span>
@@ -585,10 +697,17 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.waist ?? ""}
                                 placeholder="Waist"
-                                onChange={(e) => updateRow(idx, "waist", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "waist", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
-                              <span className="text-[10px] text-[#555]">{unit}</span>
+                              <select
+                                value={row.semantics?.waist || "circumference"}
+                                onChange={(e) => updateSemantics(idx, "waist", e.target.value as MeasurementSemantics)}
+                                className="bg-[#141414] border border-[#2a2a2a] text-[10px] text-[#888] rounded px-1 py-1 focus:text-white"
+                              >
+                                <option value="circumference">Full</option>
+                                <option value="flat_width">Flat</option>
+                              </select>
                             </div>
                           </td>
 
@@ -599,10 +718,17 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.hip ?? ""}
                                 placeholder="Hip"
-                                onChange={(e) => updateRow(idx, "hip", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "hip", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
-                              <span className="text-[10px] text-[#555]">{unit}</span>
+                              <select
+                                value={row.semantics?.hip || "circumference"}
+                                onChange={(e) => updateSemantics(idx, "hip", e.target.value as MeasurementSemantics)}
+                                className="bg-[#141414] border border-[#2a2a2a] text-[10px] text-[#888] rounded px-1 py-1 focus:text-white"
+                              >
+                                <option value="circumference">Full</option>
+                                <option value="flat_width">Flat</option>
+                              </select>
                             </div>
                           </td>
 
@@ -613,7 +739,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.inseam ?? ""}
                                 placeholder="Inseam"
-                                onChange={(e) => updateRow(idx, "inseam", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "inseam", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[10px] text-[#555]">{unit}</span>
@@ -627,7 +753,7 @@ export function ManualChartDrawer({
                                 type="number"
                                 value={row.outseam ?? ""}
                                 placeholder="Outseam"
-                                onChange={(e) => updateRow(idx, "outseam", Number(e.target.value))}
+                                onChange={(e) => updateRow(idx, "outseam", parseNumericInput(e.target.value))}
                                 className="w-16 bg-[#181818] border border-[#303030] rounded px-1.5 py-1 text-white text-center focus:border-white focus:outline-none"
                               />
                               <span className="text-[10px] text-[#555]">{unit}</span>
@@ -659,14 +785,27 @@ export function ManualChartDrawer({
               ? isTrouser
                 ? "NOTE: Enter true Inseam (crotch seam to hem) and Outseam (waistband to hem). Both are evaluated independently."
                 : "NOTE: Provide body measurements ranges corresponding to published retailer sizing."
-              : "NOTE: Garment dimensions will be evaluated using category-specific fit ease allowances (not raw circumference match)."}
+              : "NOTE: Garment dimensions are evaluated with category-specific ease models (circumference vs flat-width specified explicitly)."}
           </p>
+
+          {/* User Confirmation Checkbox if presets were untouched */}
+          {!hasUserEdited && (
+            <label className="flex items-center gap-2 pt-2 cursor-pointer text-[11px] font-mono text-[#aaa]">
+              <input
+                type="checkbox"
+                checked={confirmedRetailerSource}
+                onChange={(e) => setConfirmedRetailerSource(e.target.checked)}
+                className="rounded border-[#444] bg-[#181818] text-white focus:ring-0"
+              />
+              <span>I confirm these values match the retailer&apos;s published size chart (not unedited presets).</span>
+            </label>
+          )}
         </div>
 
         {/* Footer CTAs */}
         <div className="flex items-center justify-between pt-4 border-t border-[#222]">
           <span className="text-[10px] font-mono text-[#666]">
-            CHART SAVED AS MANUAL PROVENANCE • {unit.toUpperCase()}
+            CHART SAVED AS MANUAL UNVERIFIED ESTIMATE • {unit.toUpperCase()}
           </span>
           <div className="flex items-center gap-3">
             <Button variant="outline" size="sm" onClick={onClose}>

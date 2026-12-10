@@ -20,17 +20,22 @@ export function SizeHeroCard({
 }: SizeHeroCardProps) {
   const isNoMatch = recommendation.status === "no_match";
   const isLowConfidence = recommendation.status === "low_confidence";
+  const isInsufficient = recommendation.status === "insufficient_data";
+  const coverage = recommendation.coverage;
 
   const getStatusIcon = () => {
+    if (isInsufficient) return <AlertTriangle className="w-4 h-4 text-amber-400" />;
     if (isNoMatch) return <XCircle className="w-4 h-4 text-red-400" />;
     if (isLowConfidence) return <AlertTriangle className="w-4 h-4 text-amber-400" />;
     return <CheckCircle2 className="w-4 h-4 text-emerald-400" />;
   };
 
   const getStatusLabel = () => {
+    if (isInsufficient) return "INSUFFICIENT DATA";
     if (isNoMatch) return "DIMENSIONAL MISMATCH";
     if (isLowConfidence) return "LOW CONFIDENCE MATCH";
-    return "VERIFIED RECOMMENDATION";
+    if (recommendation.confidence === "high") return "VERIFIED RECOMMENDATION";
+    return "RECOMMENDED SIZE";
   };
 
   return (
@@ -49,7 +54,12 @@ export function SizeHeroCard({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {coverage && coverage.evaluatedDimensions.length > 0 && (
+            <span className="text-[10px] font-mono text-[#888] px-2 py-0.5 rounded bg-[#161616] border border-[#262626]">
+              COVERAGE: {coverage.evaluatedDimensions.length} DIMS
+            </span>
+          )}
           <Badge variant={recommendation.confidence === "high" ? "active" : "beta"}>
             {recommendation.confidence.toUpperCase()} CONFIDENCE
           </Badge>
@@ -59,11 +69,24 @@ export function SizeHeroCard({
         </div>
       </div>
 
+      {/* Confidence Explanation Banner */}
+      {recommendation.confidenceExplanation && (
+        <div className="p-3.5 rounded-xl border border-[#222] bg-[#141414] text-xs font-mono text-[#888] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-neutral-400" />
+            <span>Confidence Assessment: {recommendation.confidenceExplanation}</span>
+          </div>
+          <span className="text-[10px] text-[#666] uppercase hidden sm:inline-block">
+            {recommendation.confidence.toUpperCase()} TIER
+          </span>
+        </div>
+      )}
+
       {/* Dominant Recommended Size Section */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
         <div className="md:col-span-6 space-y-2">
           <span className="text-[11px] font-mono tracking-technical text-[#888] uppercase block">
-            {isNoMatch ? "CLOSEST CANDIDATE" : "RECOMMENDED SIZE"}
+            {isInsufficient ? "EVALUATION STATUS" : isNoMatch ? "CLOSEST CANDIDATE" : "RECOMMENDED SIZE"}
           </span>
 
           <motion.div
@@ -72,13 +95,42 @@ export function SizeHeroCard({
             transition={{ duration: 0.9, delay: 0.2, ease: TRANSITION_EASE }}
             className="text-7xl sm:text-9xl font-bold font-mono tracking-tighter text-white"
           >
-            {recommendation.recommendedSize || "—"}
+            {isInsufficient ? "—" : recommendation.recommendedSize || "—"}
           </motion.div>
 
           {isNoMatch && (
             <p className="text-xs text-red-300 font-mono mt-1">
               Your body measurements exceed the available chart ranges for this item.
             </p>
+          )}
+
+          {isInsufficient && (
+            <p className="text-xs text-amber-300 font-mono mt-1">
+              {recommendation.reasons[0] || "Additional measurements required to evaluate this garment."}
+            </p>
+          )}
+
+          {/* Evaluated Dimensions Pill Strip */}
+          {coverage && coverage.evaluatedDimensions.length > 0 && (
+            <div className="pt-2 flex flex-wrap gap-1.5">
+              {coverage.evaluatedDimensions.map((dim) => (
+                <span
+                  key={dim}
+                  className="text-[9px] font-mono text-[#aaa] px-2 py-0.5 rounded bg-[#181818] border border-[#282828] uppercase"
+                >
+                  ✓ {dim}
+                </span>
+              ))}
+              {coverage.missingOptionalDimensions.map((dim) => (
+                <span
+                  key={dim}
+                  className="text-[9px] font-mono text-[#666] px-2 py-0.5 rounded bg-[#121212] border border-[#202020] uppercase"
+                  title="Optional measurement not provided in profile"
+                >
+                  ○ {dim} (optional)
+                </span>
+              ))}
+            </div>
           )}
         </div>
 

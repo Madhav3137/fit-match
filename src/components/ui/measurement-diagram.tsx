@@ -37,10 +37,10 @@ export function MeasurementDiagram({
   return (
     <div className={`relative flex items-center justify-center p-2 select-none ${className}`}>
       <svg
-        viewBox="0 0 350 560"
+        viewBox="0 0 420 560"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="w-full max-w-[340px] md:max-w-[400px] h-auto overflow-visible"
+        className="w-full max-w-[360px] md:max-w-[420px] h-auto"
         aria-label="Interactive anatomical clothing measurement caliper"
         role="img"
       >
@@ -72,14 +72,14 @@ export function MeasurementDiagram({
           </linearGradient>
         </defs>
 
-        <rect x="0" y="0" width="350" height="560" fill="url(#caliper-grid)" opacity="0.8" />
+        <rect x="0" y="0" width="420" height="560" fill="url(#caliper-grid)" opacity="0.8" />
 
         {/* Outer technical caliper framing */}
         <g opacity="0.6">
-          <line x1="20" y1="20" x2="330" y2="20" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
-          <line x1="20" y1="540" x2="330" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="20" y1="20" x2="400" y2="20" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="20" y1="540" x2="400" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
           <line x1="20" y1="20" x2="20" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
-          <line x1="330" y1="20" x2="330" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="400" y1="20" x2="400" y2="540" stroke="#262626" strokeWidth="1" strokeDasharray="3 3" />
         </g>
 
         {/* ======================================================= */}
@@ -467,7 +467,7 @@ export function MeasurementDiagram({
             letterSpacing="0.14em"
             className="transition-colors duration-200"
           >
-            INSEAM (CROTCH TO HEM) {currentValues?.inseam ? `[${currentValues.inseam}]` : ""}
+            INSEAM {currentValues?.inseam ? `[${currentValues.inseam}]` : ""}
           </text>
         </g>
 
@@ -513,16 +513,16 @@ export function MeasurementDiagram({
             letterSpacing="0.14em"
             className="transition-colors duration-200"
           >
-            OUTSEAM (WAIST TO HEM) {currentValues?.outseam ? `[${currentValues.outseam}]` : ""}
+            OUTSEAM {currentValues?.outseam ? `[${currentValues.outseam}]` : ""}
           </text>
         </g>
 
         {/* Precision Crosshairs in corners */}
         <g stroke="#333" strokeWidth="1">
           <path d="M 15 25 L 25 25 M 20 20 L 20 30" />
-          <path d="M 325 25 L 335 25 M 330 20 L 330 30" />
+          <path d="M 395 25 L 405 25 M 400 20 L 400 30" />
           <path d="M 15 535 L 25 535 M 20 530 L 20 540" />
-          <path d="M 325 535 L 335 535 M 330 530 L 330 540" />
+          <path d="M 395 535 L 405 535 M 400 530 L 400 540" />
         </g>
       </svg>
     </div>

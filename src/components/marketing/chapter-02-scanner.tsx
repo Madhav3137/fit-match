@@ -28,10 +28,10 @@ interface ProductPreset {
 
 const PRESETS: ProductPreset[] = [
   {
-    brand: "ZARA",
+    brand: "ATELIER BOUTIQUE",
     title: "Heavyweight Boxy Tee",
     category: "tops",
-    url: "https://zara.com/us/en/heavyweight-boxy-tee-p01.html",
+    url: "https://atelier-boutique.myshopify.com/products/heavyweight-boxy-tee",
     chartStatus: "auto_extracted",
     sizes: [
       { label: "S", chestMin: 88, chestMax: 94, waistMin: 74, waistMax: 80 },
@@ -41,10 +41,10 @@ const PRESETS: ProductPreset[] = [
     ],
   },
   {
-    brand: "COS",
+    brand: "PUBLIC STOREFRONT",
     title: "Tailored Wool Overshirt",
     category: "outerwear",
-    url: "https://cos.com/en_usd/tailored-wool-overshirt-p02.html",
+    url: "https://example-store.com/products/tailored-wool-overshirt",
     chartStatus: "auto_extracted",
     sizes: [
       { label: "46 (S)", chestMin: 90, chestMax: 94, waistMin: 78, waistMax: 82 },
@@ -54,15 +54,15 @@ const PRESETS: ProductPreset[] = [
     ],
   },
   {
-    brand: "INDEPENDENT BOUTIQUE",
-    title: "Raw Denim Work Jacket",
+    brand: "ZARA",
+    title: "Structured Wool Jacket",
     category: "outerwear",
-    url: "https://independent-store.com/work-jacket.html",
+    url: "https://zara.com/us/en/structured-wool-jacket.html",
     chartStatus: "fallback_manual",
     sizes: [
-      { label: "1 (S)", chestMin: 92, chestMax: 96, waistMin: 80, waistMax: 84 },
-      { label: "2 (M)", chestMin: 98, chestMax: 102, waistMin: 86, waistMax: 90 },
-      { label: "3 (L)", chestMin: 104, chestMax: 108, waistMin: 92, waistMax: 96 },
+      { label: "S", chestMin: 92, chestMax: 96, waistMin: 80, waistMax: 84 },
+      { label: "M", chestMin: 98, chestMax: 102, waistMin: 86, waistMax: 90 },
+      { label: "L", chestMin: 104, chestMax: 108, waistMin: 92, waistMax: 96 },
     ],
   },
 ];
@@ -173,8 +173,8 @@ export function Chapter02Scanner() {
                     step: 2,
                     title: `Adapter Detection: ${currentProduct.brand}`,
                     desc: currentProduct.chartStatus === "auto_extracted"
-                      ? "Official retailer extraction schema active."
-                      : "Direct parser unavailable; manual fallback active.",
+                      ? "Public HTML table & JSON-LD schema parser active."
+                      : "Dynamic size modal; manual fallback active.",
                   },
                   {
                     step: 3,

@@ -1,0 +1,41 @@
+name: FITMATCH CI
+
+on:
+  push:
+    branches: ["main", "feat/*"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npx next typegen && npx tsc --noEmit
+
+      - name: Run automated test suite
+        env:
+          SESSION_SECRET: ci-deterministic-test-secret-minimum-32-chars
+        run: npm test
+
+      - name: Build Next.js production bundle
+        env:
+          SESSION_SECRET: ci-deterministic-test-secret-minimum-32-chars
+        run: npm run build

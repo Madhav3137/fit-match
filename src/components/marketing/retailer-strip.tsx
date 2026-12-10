@@ -18,18 +18,25 @@ interface RetailerItem {
 
 const RETAILERS: RetailerItem[] = [
   {
+    name: "SHOPIFY BOUTIQUES",
+    domain: "myshopify.com",
+    status: "beta",
+    category: "DTC Apparel",
+    notes: "Public JSON-LD & HTML size table extraction",
+  },
+  {
     name: "ZARA",
     domain: "zara.com",
-    status: "beta",
+    status: "manual",
     category: "High Street",
-    notes: "Direct size table DOM adapter",
+    notes: "Dynamic modal — manual chart entry supported",
   },
   {
     name: "H&M",
     domain: "hm.com",
-    status: "beta",
+    status: "manual",
     category: "Apparel",
-    notes: "Automated table & JSON extraction",
+    notes: "Dynamic modal — manual chart entry supported",
   },
   {
     name: "COS",
@@ -65,13 +72,6 @@ const RETAILERS: RetailerItem[] = [
     status: "planned",
     category: "Luxury",
     notes: "Adapter under engineering development",
-  },
-  {
-    name: "ASOS",
-    domain: "asos.com",
-    status: "planned",
-    category: "Multi-Brand",
-    notes: "Catalog schema indexing in progress",
   },
 ];
 

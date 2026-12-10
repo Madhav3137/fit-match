@@ -1,11 +1,11 @@
 import { GenericRetailerAdapter } from "./generic-adapter";
-import { ProductExtractionResult, ChartExtractionResult } from "./types";
+import { ProductExtractionResult, ChartExtractionResult, RetailerSupportStatus } from "./types";
 
 export class HmAdapter extends GenericRetailerAdapter {
   key = "hm";
   name = "H&M";
   domains = ["hm.com"];
-  supportStatus = "beta" as const;
+  supportStatus: RetailerSupportStatus = "manual_only";
 
   canHandle(url: URL): boolean {
     return url.hostname.includes("hm.com");

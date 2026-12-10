@@ -77,6 +77,7 @@ describe("Size Recommendation Engine (05_SIZE_MATCHING_ENGINE.md)", () => {
       provenance: {
         sourceType: "product",
         verifiedAt: "2026-11-01T00:00:00Z",
+        isVerified: true,
       },
     };
 
@@ -230,7 +231,11 @@ describe("Size Recommendation Engine (05_SIZE_MATCHING_ENGINE.md)", () => {
             source: "brand_chart",
           },
         ],
-        provenance: { sourceType: "brand" },
+        provenance: {
+          sourceType: "product",
+          verifiedAt: "2026-11-01T00:00:00Z",
+          isVerified: true,
+        },
       };
 
       const profileWithOutseam: BodyProfile = {
@@ -246,6 +251,190 @@ describe("Size Recommendation Engine (05_SIZE_MATCHING_ENGINE.md)", () => {
       expect(result.recommendedSize).toBe("32");
       expect(result.confidence).toBe("high");
       expect(result.fitBreakdown.some((b) => b.dimension === "outseam" && b.status === "ideal")).toBe(true);
+    });
+
+    it("caps confidence at 'medium' for generic brand-level size charts", () => {
+      const genericBrandChart: SizeChartData = {
+        type: "body_ranges",
+        unit: "cm",
+        category: "trousers",
+        sizes: [
+          {
+            label: "32",
+            bodyRanges: {
+              waist: { min: 80, max: 83 },
+              hip: { min: 95, max: 99 },
+            },
+            source: "brand_chart",
+          },
+        ],
+        provenance: { sourceType: "brand" },
+      };
+
+      const profile: BodyProfile = {
+        heightCm: 178,
+        waistCm: 82,
+        hipCm: 97,
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(profile, genericBrandChart);
+      expect(result.status).toBe("recommended");
+      expect(result.recommendedSize).toBe("32");
+      // Generic brand charts must never receive high confidence
+      expect(result.confidence).toBe("medium");
+    });
+
+    it("caps confidence at 'medium' when a chart from product page is unverified (isVerified !== true)", () => {
+      const unverifiedProductChart: SizeChartData = {
+        type: "body_ranges",
+        unit: "cm",
+        category: "trousers",
+        sizes: [
+          {
+            label: "32",
+            bodyRanges: {
+              waist: { min: 80, max: 83 },
+              hip: { min: 95, max: 99 },
+            },
+            source: "product_chart",
+          },
+        ],
+        provenance: {
+          sourceType: "product",
+          verifiedAt: "2026-11-01T00:00:00Z",
+          isVerified: false, // Not verified product-specific
+        },
+      };
+
+      const profile: BodyProfile = {
+        heightCm: 178,
+        waistCm: 82,
+        hipCm: 97,
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(profile, unverifiedProductChart);
+      expect(result.status).toBe("recommended");
+      expect(result.confidence).toBe("medium");
+    });
+
+    it("downgrades confidence to 'low' when essential category coverage is missing", () => {
+      // Top evaluated with waist and height, but chest is missing from profile
+      const topChart: SizeChartData = {
+        type: "body_ranges",
+        unit: "cm",
+        category: "top",
+        sizes: [
+          {
+            label: "M",
+            bodyRanges: {
+              chest: { min: 95, max: 101 },
+              waist: { min: 81, max: 87 },
+              height: { min: 175, max: 185 },
+            },
+            source: "product_chart",
+          },
+        ],
+        provenance: { sourceType: "product", verifiedAt: "2026-11-01T00:00:00Z" },
+      };
+
+      const profileWithoutChest: BodyProfile = {
+        heightCm: 180,
+        waistCm: 84, // No chestCm
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(profileWithoutChest, topChart);
+      expect(result.status).toBe("low_confidence");
+      expect(result.confidence).toBe("low");
+    });
+
+    it("evaluates garment chart with explicit flat_width semantics correctly", () => {
+      const flatWidthTopChart: SizeChartData = {
+        type: "garment_measures",
+        unit: "cm",
+        category: "top",
+        sizes: [
+          {
+            label: "M",
+            garmentMeasures: { chest: 54, waist: 47 }, // 54cm flat width = 108cm circumference
+            garmentMeasureSemantics: { chest: "flat_width", waist: "flat_width" },
+            source: "product_chart",
+          },
+        ],
+        provenance: { sourceType: "product", verifiedAt: "2026-11-01T00:00:00Z" },
+      };
+
+      const userProfile: BodyProfile = {
+        heightCm: 180,
+        chestCm: 100, // 100cm body chest
+        waistCm: 87,
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(userProfile, flatWidthTopChart);
+      expect(result.status).toBe("recommended");
+      expect(result.recommendedSize).toBe("M");
+      const chestItem = result.fitBreakdown.find((b) => b.dimension === "chest");
+      expect(chestItem?.rangeMinCm).toBe(108); // Doubled from 54cm
+      expect(chestItem?.status).toBe("ideal");
+    });
+
+    it("does not double when garment chart semantics are unknown, marking tight fit accordingly", () => {
+      const unknownSemanticsChart: SizeChartData = {
+        type: "garment_measures",
+        unit: "cm",
+        category: "top",
+        sizes: [
+          {
+            label: "S",
+            garmentMeasures: { chest: 54, waist: 47 },
+            garmentMeasureSemantics: { chest: "unknown", waist: "unknown" },
+            source: "product_chart",
+          },
+        ],
+        provenance: { sourceType: "product" },
+      };
+
+      const userProfile: BodyProfile = {
+        heightCm: 180,
+        chestCm: 100,
+        waistCm: 87,
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(userProfile, unknownSemanticsChart);
+      const chestItem = result.fitBreakdown.find((b) => b.dimension === "chest");
+      expect(chestItem?.rangeMinCm).toBe(54); // Not doubled!
+      expect(chestItem?.status).toBe("snug");
+    });
+
+    it("returns insufficient_data when chart category has no validated ease model", () => {
+      const unsupportedCategoryChart: SizeChartData = {
+        type: "garment_measures",
+        unit: "cm",
+        category: "other", // 'other' has no validated ease model
+        sizes: [
+          {
+            label: "Standard",
+            garmentMeasures: { chest: 108, waist: 90 },
+            source: "manual",
+          },
+        ],
+        provenance: { sourceType: "manual" },
+      };
+
+      const userProfile: BodyProfile = {
+        heightCm: 180,
+        chestCm: 100,
+        waistCm: 87,
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(userProfile, unsupportedCategoryChart);
+      expect(result.status).toBe("insufficient_data");
+      expect(result.reasons[0]).toContain("No sizes in the chart contained supported dimensional specifications");
     });
 
     it("never computes a fabricated outseam when profile only has inseam", () => {
@@ -306,6 +495,7 @@ describe("Size Recommendation Engine (05_SIZE_MATCHING_ENGINE.md)", () => {
         provenance: {
           sourceType: "product",
           verifiedAt: "2026-11-01T00:00:00Z",
+          isVerified: true,
         },
       };
 
@@ -403,6 +593,58 @@ describe("Size Recommendation Engine (05_SIZE_MATCHING_ENGINE.md)", () => {
       const result = matchSize(profile, sampleTeeChart);
       expect(result.alternatives.length).toBeGreaterThan(0);
       expect(result.alternatives[0].tradeoff).toBeTruthy();
+    });
+
+    it("missing provenance never defaults to verified (confidence capped at medium)", () => {
+      const chartWithoutProvenance: SizeChartData = {
+        type: "body_ranges",
+        unit: "cm",
+        category: "top",
+        sizes: [
+          { label: "M", bodyRanges: { chest: { min: 95, max: 101 }, waist: { min: 81, max: 87 } }, source: "manual" },
+        ],
+        // No provenance object or missing verifiedAt
+        provenance: {} as any,
+      };
+
+      const profile: BodyProfile = {
+        heightCm: 180,
+        chestCm: 98,
+        waistCm: 84,
+        fitPreference: "regular",
+      };
+
+      const result = matchSize(profile, chartWithoutProvenance);
+      expect(result.status).toBe("recommended");
+      expect(result.confidence).toBe("medium");
+    });
+
+    it("enforces category coverage rules: outerwear requires chest; trousers require waist; dress requires 2 key dimensions", () => {
+      // 1. Outerwear without chest -> low confidence
+      const outerChart: SizeChartData = {
+        type: "body_ranges",
+        unit: "cm",
+        category: "outerwear",
+        sizes: [
+          { label: "M", bodyRanges: { waist: { min: 80, max: 86 }, height: { min: 175, max: 185 } }, source: "product_chart" },
+        ],
+        provenance: { sourceType: "product", verifiedAt: "2026-11-01T00:00:00Z" },
+      };
+      const outerRes = matchSize({ heightCm: 180, waistCm: 82, fitPreference: "regular" }, outerChart);
+      expect(outerRes.confidence).toBe("low");
+
+      // 2. Dress with only one key dimension -> low confidence
+      const dressChart: SizeChartData = {
+        type: "body_ranges",
+        unit: "cm",
+        category: "dress",
+        sizes: [
+          { label: "M", bodyRanges: { chest: { min: 88, max: 94 } }, source: "product_chart" },
+        ],
+        provenance: { sourceType: "product", verifiedAt: "2026-11-01T00:00:00Z" },
+      };
+      const dressRes = matchSize({ heightCm: 165, chestCm: 90, waistCm: 70, fitPreference: "regular" }, dressChart);
+      expect(dressRes.confidence).toBe("low");
     });
   });
 });

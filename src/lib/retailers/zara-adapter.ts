@@ -1,11 +1,11 @@
 import { GenericRetailerAdapter } from "./generic-adapter";
-import { ProductExtractionResult, ChartExtractionResult, GarmentCategory } from "./types";
+import { ProductExtractionResult, ChartExtractionResult, RetailerSupportStatus } from "./types";
 
 export class ZaraAdapter extends GenericRetailerAdapter {
   key = "zara";
   name = "Zara";
   domains = ["zara.com"];
-  supportStatus = "beta" as const;
+  supportStatus: RetailerSupportStatus = "manual_only";
 
   canHandle(url: URL): boolean {
     return url.hostname.includes("zara.com");
